@@ -211,4 +211,4 @@ coverage report --fail-under=80        # Enforce 80% minimum
 
 ## License
 
-Released under the [MIT License](LICENSE).
+Released under the [GNU General Public License v3.0](LICENSE).
