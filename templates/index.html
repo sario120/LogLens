@@ -18,7 +18,7 @@
   --c-active: #dde3eb;
   --c-text: #1a2332;
   --c-text-dim: #3d4a5c;
-  --c-text-muted: #6b7a8e;
+  --c-text-muted: #4b5563;
   --c-text-inverse: #ffffff;
   --c-border: #e2e8f0;
   --c-border-medium: #c8d0dc;
@@ -45,6 +45,12 @@
   --c-gray-700: #2a3650;
   --c-gray-800: #222838;
   --c-gray-900: #1a1f2e;
+  /* Text-only colours (WCAG AA >= 4.5:1 on light surfaces). The gray/status vars above are also
+     used for borders and fills, so text gets its own scale instead of reusing them. */
+  --c-tx-200: #111827; --c-tx-300: #1f2937; --c-tx-400: #374151; --c-tx-500: #4b5563;
+  --c-tx-600: #4b5563; --c-tx-700: #374151; --c-tx-900: #111827;
+  --c-tx-accent: #7a5a00; --c-tx-success: #166534; --c-tx-warning: #92400e; --c-tx-danger: #991b1b;
+  --c-tx-placeholder: #5b6472; --c-on-accent: #1a1405;
 }
 [data-theme="dark"] {
   /* ─── Dark Theme (softer, warmer) ─── */
@@ -56,7 +62,7 @@
   --c-active: rgba(212,175,55,0.12);
   --c-text: #f1f5f9;
   --c-text-dim: #cbd5e1;
-  --c-text-muted: #94a3b8;
+  --c-text-muted: #a3b1c4;
   --c-text-inverse: #0a0e17;
   --c-border: #2a3650;
   --c-border-medium: #3a4a6a;
@@ -83,6 +89,11 @@
   --c-gray-700: #64748b;
   --c-gray-800: #2a3650;
   --c-gray-900: #1a1f2e;
+  /* Text-only colours (WCAG AA >= 4.5:1 on the dark navy surfaces) */
+  --c-tx-200: #f1f5f9; --c-tx-300: #dbe3ee; --c-tx-400: #b9c5d6; --c-tx-500: #a3b1c4;
+  --c-tx-600: #a3b1c4; --c-tx-700: #94a3b8; --c-tx-900: #f8fafc;
+  --c-tx-accent: #e8c84a; --c-tx-success: #4ade80; --c-tx-warning: #fbbf24; --c-tx-danger: #fca5a5;
+  --c-tx-placeholder: #8a9bb3; --c-on-accent: #1a1405;
 }
 *{scrollbar-width:thin;scrollbar-color:var(--c-scrollbar-thumb) var(--c-scrollbar-track)}
 *::-webkit-scrollbar{width:6px;height:6px}
@@ -93,12 +104,12 @@
 @keyframes spin{to{transform:rotate(360deg)}}
 .fade-in{animation:fadeIn .3s ease-out}
 @keyframes fadeIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
-.tab-active{background:rgba(212,175,55,0.15);color:var(--c-accent);box-shadow:0 1px 3px var(--c-shadow)}
+.tab-active{background:rgba(212,175,55,0.15);color:var(--c-tx-accent);font-weight:600;box-shadow:0 1px 3px var(--c-shadow)}
 [data-theme="dark"] thead tr{background:rgba(212,175,55,0.06)}
 [data-theme="dark"] thead th{color:var(--c-accent) !important;font-weight:600}
 #report-content .space-y-6 > div > .bg-dark-800{background:var(--c-surface);border-color:var(--c-border)}
 [data-theme="dark"] th.sortable{cursor:pointer;user-select:none;transition:color .15s}
-[data-theme="dark"] th.sortable:hover{color:var(--c-accent)}
+[data-theme="dark"] th.sortable:hover{color:var(--c-tx-accent)}
 .sort-icon{font-size:10px;margin-left:4px;opacity:0.6}
 .clickable{cursor:pointer;transition:color .15s}
 .clickable:hover{color:var(--c-accent) !important}
@@ -125,6 +136,64 @@
 .table-scroll thead th:first-child { background: var(--c-surface-raised); }
 .table-scroll tbody td:first-child { background: var(--c-surface); }
 .table-scroll tbody tr:hover td:first-child { background: var(--c-surface-raised); }
+/* Readable text in both themes: map text utilities onto the text-only scale */
+.text-gray-200{color:var(--c-tx-200)}.text-gray-300{color:var(--c-tx-300)}.text-gray-400{color:var(--c-tx-400)}
+.text-gray-500{color:var(--c-tx-500)}.text-gray-600{color:var(--c-tx-600)}.text-gray-700{color:var(--c-tx-700)}.text-gray-900{color:var(--c-tx-900)}
+.hover\:text-gray-200:hover{color:var(--c-tx-200)}.hover\:text-gray-400:hover{color:var(--c-tx-400)}.hover\:text-gray-600:hover{color:var(--c-tx-600)}
+.text-accent-400,.hover\:text-accent-400:hover,.clickable:hover,.group:focus-within .group-focus-within\:text-accent-400,.group:focus-within .group-focus-within\:text-accent-500{color:var(--c-tx-accent)}
+.clickable:hover{color:var(--c-tx-accent)!important}
+.text-success{color:var(--c-tx-success)}.text-warning{color:var(--c-tx-warning)}.text-danger,.hover\:text-danger:hover{color:var(--c-tx-danger)}
+.placeholder-gray-400::placeholder,.placeholder-gray-500::placeholder,.placeholder-gray-600::placeholder{color:var(--c-tx-placeholder);opacity:1}
+/* White text on the gold accent is ~1.9:1 in dark mode; use near-black ink on accent fills instead */
+.bg-accent-500.text-white,.bg-accent-600.text-white,.bg-gradient-to-r.from-accent-500.text-white,.bg-gradient-to-r.from-accent-400.text-white,
+.hover\:bg-accent-600:hover.text-white{color:var(--c-on-accent)}
+[data-theme="dark"] thead th{color:var(--c-tx-accent)!important}
+/* Utilities used in this template but missing from the precompiled app.css */
+.bg-danger\/10{background-color:rgba(239,68,68,.10)}.bg-danger\/15{background-color:rgba(239,68,68,.15)}.bg-danger\/20{background-color:rgba(239,68,68,.20)}
+.bg-warning\/10{background-color:rgba(245,158,11,.10)}.bg-warning\/15{background-color:rgba(245,158,11,.15)}.bg-warning\/20{background-color:rgba(245,158,11,.20)}
+.bg-success\/15{background-color:rgba(34,197,94,.15)}
+.bg-accent-500\/15{background-color:rgba(212,175,55,.15)}.bg-accent-500\/20{background-color:rgba(212,175,55,.20)}
+.bg-black\/50{background-color:rgba(0,0,0,.5)}.bg-transparent{background-color:transparent}
+.bg-dark-600{background-color:var(--c-border)}.bg-dark-700\/50{background-color:var(--c-surface-raised)}
+.border-danger\/20{border-color:rgba(239,68,68,.20)}.border-danger\/30{border-color:rgba(239,68,68,.30)}
+.border-warning\/30{border-color:rgba(245,158,11,.30)}.border-success\/30{border-color:rgba(34,197,94,.30)}
+.border-accent-500\/20{border-color:rgba(212,175,55,.20)}.border-accent-500\/30{border-color:rgba(212,175,55,.30)}
+.border-dark-500{border-color:var(--c-border-medium)}.border-dark-600\/50,.border-dark-600\/60,.border-dark-700\/50{border-color:var(--c-border)}
+.border-transparent{border-color:transparent}.border-l-2{border-left-width:2px}
+.hover\:bg-dark-700\/30:hover{background-color:var(--c-hover)}.hover\:border-accent-500\/30:hover{border-color:rgba(212,175,55,.30)}.hover\:text-accent-400:hover{color:var(--c-accent)}
+.space-y-2>:not([hidden])~:not([hidden]){margin-top:.5rem}.space-y-3>:not([hidden])~:not([hidden]){margin-top:.75rem}
+.h-fit{height:fit-content}.h-5{height:1.25rem}.w-5{width:1.25rem}.w-12{width:3rem}.min-w-0{min-width:0}
+.mt-0\.5{margin-top:.125rem}.mt-3{margin-top:.75rem}.ml-1{margin-left:.25rem}.mx-4{margin-left:1rem;margin-right:1rem}.py-12{padding-top:3rem;padding-bottom:3rem}
+.items-start{align-items:flex-start}.text-right{text-align:right}.leading-relaxed{line-height:1.625}.break-all{word-break:break-all}.whitespace-pre-wrap{white-space:pre-wrap}
+.overflow-y-auto{overflow-y:auto}.select-none{user-select:none}.min-h-\[44px\]{min-height:44px}.min-w-\[44px\]{min-width:44px}.min-w-\[120px\]{min-width:120px}.min-w-\[140px\]{min-width:140px}
+.max-w-4xl{max-width:56rem}.max-w-xl{max-width:36rem}.max-w-\[200px\]{max-width:200px}.max-h-\[600px\]{max-height:600px}.max-h-\[80vh\]{max-height:80vh}.z-\[100\]{z-index:100}
+.transition-transform{transition-property:transform;transition-duration:.15s}
+@keyframes pulse{50%{opacity:.5}}.animate-pulse{animation:pulse 2s cubic-bezier(.4,0,.6,1) infinite}
+@media (min-width:640px){.sm\:inline{display:inline}.sm\:mb-0{margin-bottom:0}}
+@media (min-width:1024px){.lg\:grid-cols-6{grid-template-columns:repeat(6,minmax(0,1fr))}}
+/* High-contrast light palette for exported reports (PDF / HTML), independent of the UI theme */
+.export-light{
+  --c-bg:#ffffff;--c-surface:#ffffff;--c-surface-raised:#f3f4f6;--c-card:#ffffff;--c-hover:#f3f4f6;--c-active:#e5e7eb;
+  --c-text:#111827;--c-text-dim:#374151;--c-text-muted:#4b5563;--c-border:#d1d5db;--c-border-medium:#9ca3af;--c-border-dark:#6b7280;
+  --c-accent:#1d4ed8;--c-accent-mid:#2563eb;--c-accent-deep:#1e40af;--c-success:#15803d;--c-warning:#b45309;--c-danger:#b91c1c;
+  --c-gray-50:#f9fafb;--c-gray-100:#f3f4f6;--c-gray-200:#111827;--c-gray-300:#1f2937;--c-gray-400:#374151;--c-gray-500:#4b5563;
+  --c-gray-600:#4b5563;--c-gray-700:#374151;--c-gray-800:#1f2937;--c-gray-900:#111827;
+  --c-tx-200:#111827;--c-tx-300:#1f2937;--c-tx-400:#374151;--c-tx-500:#4b5563;--c-tx-600:#4b5563;--c-tx-700:#374151;--c-tx-900:#111827;
+  --c-tx-accent:#1d4ed8;--c-tx-success:#15803d;--c-tx-warning:#a15c07;--c-tx-danger:#b91c1c;
+  background:#ffffff;color:#111827;font-family:ui-sans-serif,system-ui,sans-serif;
+}
+.export-light thead tr{background:#f3f4f6}
+.export-light thead th{color:#1f2937 !important;font-weight:600}
+.export-light .table-scroll thead th:first-child,.export-light .table-scroll tbody td:first-child{position:static;background:transparent}
+.export-light table{border-collapse:collapse}
+.export-light tbody tr{border-bottom:1px solid #e5e7eb}
+.export-light .bg-danger\/10{background-color:#fef2f2}.export-light .border-danger\/30{border-color:#fca5a5}
+.export-light .bg-warning\/10{background-color:#fffbeb}.export-light .border-warning\/30{border-color:#fcd34d}
+.export-light .bg-danger\/15,.export-light .bg-danger\/20{background-color:#fee2e2}
+.export-light .bg-warning\/15,.export-light .bg-warning\/20{background-color:#fef3c7}
+.export-light .bg-success\/15{background-color:#dcfce7}
+.export-light .bg-accent-500\/15,.export-light .bg-accent-500\/20{background-color:#dbeafe}
+.export-light img[data-chart-replaced]{background:#ffffff}
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border-width:0}
 .sr-only:focus,.sr-only.focus\:not-sr-only:focus{position:fixed;width:auto;height:auto;padding:0.5rem 1rem;margin:0.5rem;overflow:visible;clip:auto;white-space:normal;z-index:999;top:0.5rem;left:0.5rem;background:var(--c-accent-mid);color:white;border-radius:0.5rem;font-size:0.875rem;font-weight:600;}
 </style>
@@ -177,7 +246,7 @@ document.addEventListener('alpine:init', () => {
 
   Alpine.store('theme', {
     dark: localStorage.getItem('theme') !== 'light',
-    toggle() { this.dark = !this.dark; localStorage.setItem('theme', this.dark ? 'dark' : 'light'); document.documentElement.setAttribute(this.dark ? 'data-theme' : 'data-theme', this.dark ? 'dark' : ''); if (!this.dark) document.documentElement.removeAttribute('data-theme'); }
+    toggle() { this.dark = !this.dark; localStorage.setItem('theme', this.dark ? 'dark' : 'light'); document.documentElement.setAttribute(this.dark ? 'data-theme' : 'data-theme', this.dark ? 'dark' : ''); if (!this.dark) document.documentElement.removeAttribute('data-theme'); window.dispatchEvent(new Event('loglens-theme')); }
   });
 
   Alpine.data('analyzer', () => ({
@@ -193,6 +262,7 @@ document.addEventListener('alpine:init', () => {
     pasteContent: '',
     dragOver: false,
     pdfExporting: false,
+    htmlExporting: false,
     toastMessage: null,
     toastType: 'info',
     uploadProgress: -1,
@@ -225,6 +295,12 @@ document.addEventListener('alpine:init', () => {
     renderPhase: 0,
     _hashUpdating: false,
     init() {
+      // Chart label/grid colours are read from CSS variables at draw time, so redraw on theme switch.
+      window.addEventListener('loglens-theme', () => this.$nextTick(() => {
+        document.querySelectorAll('canvas[data-chart]').forEach(c => { const ex = Chart.getChart(c); if (ex) ex.destroy(); });
+        if (this.view === 'report' && this.report && this.report.parsed) renderCharts(this.report);
+        if (this.inputMode === 'batch' && this.batchReports && this.batchReports.length) renderBatchCharts(this.batchReports);
+      }));
       this.restoreDraft();
       if ('Notification' in window && Notification.permission === 'default') {
         Notification.requestPermission();
@@ -544,6 +620,8 @@ document.addEventListener('alpine:init', () => {
         lines.push('-'.repeat(50));
         const s = r.summary;
         if (s.total_entries != null) lines.push(`  Total Entries: ${s.total_entries.toLocaleString()}`);
+        if (s.total_requests != null) lines.push(`  Total Requests: ${s.total_requests.toLocaleString()}`);
+        if (s.success_count != null) lines.push(`  Success: ${s.success_count.toLocaleString()}`);
         if (s.error_count != null) lines.push(`  Errors: ${s.error_count.toLocaleString()} (${s.error_rate || 0}%)`);
         if (s.matches_found != null) lines.push(`  Matches Found: ${s.matches_found.toLocaleString()}`);
         if (s.no_match_count != null) lines.push(`  No Match: ${s.no_match_count.toLocaleString()}`);
@@ -551,6 +629,27 @@ document.addEventListener('alpine:init', () => {
         if (s.unique_endpoints) lines.push(`  Unique Endpoints: ${s.unique_endpoints}`);
         if (s.unique_processes) lines.push(`  Unique Processes: ${s.unique_processes}`);
         if (s.unique_clients) lines.push(`  Unique Clients: ${s.unique_clients}`);
+        lines.push('');
+      }
+
+      if (r.findings && r.findings.length) {
+        lines.push('Findings & Anomalies');
+        lines.push('-'.repeat(50));
+        r.findings.forEach(f => {
+          lines.push(`  [${(f.severity || 'info').toUpperCase()}] ${f.title}`);
+          if (f.detail) lines.push(`      ${f.detail}`);
+        });
+        lines.push('');
+      }
+
+      if (r.tables && r.tables.peak_hours && r.tables.peak_hours.length) {
+        lines.push('Peak Traffic Hours');
+        lines.push('-'.repeat(50));
+        r.tables.peak_hours.forEach((h, i) => {
+          lines.push(`  #${i + 1} ${h.hour}: ${h.requests.toLocaleString()} requests | success ${h.success.toLocaleString()} | failures ${h.failures.toLocaleString()} (${h.error_rate}%) | 4xx ${h.client_errors} / 5xx ${h.server_errors}`);
+          const codes = Object.entries(h.status_codes || {}).map(([c, n]) => `${c} (${n})`).join(', ');
+          if (codes) lines.push(`      Status Codes: ${codes}${h.avg_rt != null ? ` | avg RT ${h.avg_rt}s, p95 ${h.p95_rt}s` : ''}`);
+        });
         lines.push('');
       }
 
@@ -623,7 +722,12 @@ document.addEventListener('alpine:init', () => {
         lines.push('-'.repeat(50));
         r.tables.ip_details.slice(0, 15).forEach(ip => {
           const reqs = ip.total || ip.count || '?';
-          lines.push(`  ${ip.ip}: ${reqs} requests, ${ip.error_rate || 0}% errors`);
+          const errs = ip.error_count != null ? `${ip.error_count} errors (${ip.error_rate || 0}%)` : `${ip.error_rate || 0}% errors`;
+          lines.push(`  ${ip.ip}: ${reqs} requests, ${errs}`);
+          if (ip.status_codes && typeof ip.status_codes === 'object') {
+            const codes = Object.entries(ip.status_codes).sort(([a], [b]) => a.localeCompare(b));
+            if (codes.length) lines.push(`    Status Codes: ${codes.map(([c, n]) => `${c} (${n})`).join(', ')}`);
+          }
           if (ip.endpoints && typeof ip.endpoints === 'object') {
             const eps = Object.entries(ip.endpoints).slice(0, 5);
             if (eps.length) lines.push(`    Endpoints: ${eps.map(([e, c]) => `${e} (${c})`).join(', ')}`);
@@ -632,6 +736,7 @@ document.addEventListener('alpine:init', () => {
             lines.push(`    Methods: ${Object.entries(ip.methods).map(([m, c]) => `${m} (${c})`).join(', ')}`);
           }
         });
+        if (r.tables.ip_details.length > 15) lines.push(`  ... and ${r.tables.ip_details.length - 15} more IPs`);
         lines.push('');
       }
 
@@ -736,44 +841,163 @@ document.addEventListener('alpine:init', () => {
     buildExportHeader() {
       const r = this.report;
       const chips = [];
-      chips.push(`<span style="display:inline-flex;align-items:center;padding:3px 10px;border-radius:9999px;font-size:11px;font-weight:600;background:rgba(59,130,246,.15);color:#60a5fa;border:1px solid rgba(59,130,246,.25);">${r.log_type_label || r.log_type || 'unknown'}</span>`);
+      chips.push(`<span style="display:inline-flex;align-items:center;padding:3px 10px;border-radius:9999px;font-size:11px;font-weight:600;background:#dbeafe;color:#1e40af;border:1px solid #93c5fd;">${r.log_type_label || r.log_type || 'unknown'}</span>`);
       const health = r.summary && r.summary.health;
       if (health) {
         const c = this.healthColor(health);
         chips.push(`<span style="display:inline-flex;align-items:center;gap:5px;padding:3px 10px;border-radius:9999px;font-size:11px;font-weight:600;background:${c}26;color:${c};border:1px solid ${c}40;"><span style="width:6px;height:6px;border-radius:9999px;background:${c};"></span>${this.healthLabel(health)}</span>`);
       }
       if (r.summary && r.summary.incident_count > 0) {
-        chips.push(`<span style="font-size:11px;color:#f59e0b;">${r.summary.incident_count} incident(s) detected</span>`);
+        chips.push(`<span style="font-size:11px;color:#b45309;">${r.summary.incident_count} incident(s) detected</span>`);
       }
       if (r.time_range && r.time_range.start) {
-        chips.push(`<span style="font-size:11px;color:#9ca3af;">${r.time_range.start} &mdash; ${r.time_range.end}</span>`);
+        chips.push(`<span style="font-size:11px;color:#374151;">${r.time_range.start} &mdash; ${r.time_range.end}</span>`);
       }
       if (r.processing_ms != null) {
-        chips.push(`<span style="font-size:11px;color:#9ca3af;">Parsed in ${r.processing_ms}ms</span>`);
+        chips.push(`<span style="font-size:11px;color:#374151;">Parsed in ${r.processing_ms}ms</span>`);
       }
       if (r.parsed != null) {
-        chips.push(`<span style="font-size:11px;color:#9ca3af;">${r.parsed} of ${r.total_lines} entries</span>`);
+        chips.push(`<span style="font-size:11px;color:#374151;">${r.parsed} of ${r.total_lines} entries</span>`);
       }
       if (r.parse_errors > 0) {
-        chips.push(`<span style="font-size:11px;color:#f59e0b;">${r.parse_errors} parse errors</span>`);
+        chips.push(`<span style="font-size:11px;color:#b45309;">${r.parse_errors} parse errors</span>`);
       }
       if (r.excluded_ips && r.excluded_ips.length) {
-        chips.push(`<span style="font-size:11px;color:#9ca3af;">Excluded: ${r.excluded_ips.join(', ')}</span>`);
+        chips.push(`<span style="font-size:11px;color:#374151;">Excluded: ${r.excluded_ips.join(', ')}</span>`);
       }
-      return `<div style="margin-bottom:20px;padding-bottom:16px;border-bottom:1px solid #243049;">
-        <div style="font-size:22px;font-weight:700;color:#fff;">Analysis Report</div>
+      return `<div style="margin-bottom:20px;padding-bottom:16px;border-bottom:1px solid #d1d5db;">
+        <div style="font-size:22px;font-weight:700;color:#111827;">LogLens Analysis Report${r.filename ? ' — ' + r.filename : ''}</div>
         <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px;">${chips.join('')}</div>
-        <div style="font-size:10px;color:#6b7280;margin-top:10px;">Generated by LogLens on ${new Date().toLocaleString()}</div>
+        <div style="font-size:10px;color:#4b5563;margin-top:10px;">Generated by LogLens on ${new Date().toLocaleString()}</div>
       </div>`;
+    },
+    // Builds a static, theme-independent (high-contrast light) snapshot of the rendered report.
+    // The live DOM already holds Alpine's rendered text, so we keep it as-is and only strip
+    // the Alpine machinery; charts are re-coloured for a white background and frozen as images.
+    async _buildStaticSnapshot(opts = {}) {
+      const sourceContent = document.getElementById('report-content');
+      if (!sourceContent) return null;
+      const root = document.createElement('div');
+      root.className = 'export-light';
+      root.setAttribute('x-ignore', '');
+      root.style.cssText = 'width:100%;padding:24px;';
+      root.innerHTML = this.buildExportHeader();
+      // The Visualizations block and Detailed Tables render as siblings of #report-content,
+      // so include #report-content, every visible section after it, and #report-tables.
+      const sources = [sourceContent];
+      for (let n = sourceContent.nextElementSibling; n; n = n.nextElementSibling) {
+        if (getComputedStyle(n).display !== 'none') sources.push(n);
+      }
+      const tablesEl = document.getElementById('report-tables');
+      if (tablesEl) sources.push(tablesEl);
+      const clone = document.createElement('div');
+      clone.className = 'space-y-6';
+      sources.forEach(src => { const c = src.cloneNode(true); c.removeAttribute('id'); clone.appendChild(c); });
+      root.appendChild(clone);
+
+      // Freeze charts as PNGs on a white background with dark labels.
+      const liveCanvases = sources.flatMap(src => Array.from(src.querySelectorAll('canvas[data-chart]')));
+      const clonedCanvases = clone.querySelectorAll('canvas[data-chart]');
+      liveCanvases.forEach((live, i) => {
+        const target = clonedCanvases[i];
+        if (!target) return;
+        if (!live.offsetParent) return;  // hidden section, removed below
+        const chart = (typeof Chart !== 'undefined') ? Chart.getChart(live) : null;
+        // Charts drawn while the tab was hidden keep a 0x0 backing store; re-measure them first.
+        if (chart && (live.width === 0 || live.height === 0)) chart.resize();
+        if (live.width === 0 || live.height === 0) { target.closest('.rounded-xl')?.remove(); return; }
+        try {
+          if (chart) {
+            const ink = '#1f2937', grid = '#e5e7eb';
+            Object.values(chart.options.scales || {}).forEach(sc => {
+              if (sc.ticks) sc.ticks.color = ink;
+              if (sc.grid && sc.grid.color !== 'rgba(0,0,0,0)') sc.grid.color = grid;
+              if (sc.title) sc.title.color = ink;
+            });
+            const pl = chart.options.plugins || {};
+            if (pl.legend && pl.legend.labels) pl.legend.labels.color = ink;
+            if (pl.title) pl.title.color = ink;
+            // A chart that is still animating defers its redraw to the next frame; stop the
+            // animation and draw synchronously so the capture reflects the final, re-coloured state.
+            chart.stop();
+            chart.update('none');
+            chart.draw();
+          }
+          const out = document.createElement('canvas');
+          out.width = live.width; out.height = live.height;
+          const ctx = out.getContext('2d');
+          ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, out.width, out.height);
+          ctx.drawImage(live, 0, 0);
+          const img = document.createElement('img');
+          img.src = out.toDataURL('image/png');
+          img.alt = 'chart';
+          img.style.cssText = 'width:100%;height:auto;max-width:100%;display:block;';
+          img.setAttribute('data-chart-replaced', 'true');
+          const box = target.parentNode;
+          box.style.height = 'auto';
+          box.replaceChild(img, target);
+        } catch (e) { console.warn('Chart conversion failed:', e); }
+      });
+
+      // Drop Alpine templates, hidden elements, interactive controls and any chart we could not freeze
+      // (html2canvas throws on 0x0 canvases, and a live canvas would export blank anyway).
+      clone.querySelectorAll('canvas').forEach(c => { const card = c.closest('.rounded-xl'); (card && !card.querySelector('img[data-chart-replaced]') ? card : c).remove(); });
+      clone.querySelectorAll('template, script, button, input, select, textarea').forEach(el => el.remove());
+      clone.querySelectorAll('[style*="display: none"], [style*="display:none"], .hidden, [hidden], [x-cloak]').forEach(el => el.remove());
+      clone.querySelectorAll('tfoot').forEach(el => { if (!el.textContent.trim()) el.remove(); });
+      // Strip Alpine/event attributes so the snapshot is inert.
+      [clone, ...clone.querySelectorAll('*')].forEach(el => {
+        Array.from(el.attributes).forEach(attr => {
+          const n = attr.name;
+          if (n.startsWith('x-') || n.startsWith('@') || n.startsWith(':')) el.removeAttribute(n);
+        });
+      });
+      clone.querySelectorAll('.clickable').forEach(el => el.classList.remove('clickable'));
+      if (opts.maxTableRows) {
+        clone.querySelectorAll('tbody').forEach(tb => {
+          const rows = Array.from(tb.children).filter(r => r.tagName === 'TR');
+          if (rows.length <= opts.maxTableRows) return;
+          rows.slice(opts.maxTableRows).forEach(r => r.remove());
+          const cols = rows[0] ? rows[0].children.length : 1;
+          const note = document.createElement('tr');
+          note.innerHTML = `<td colspan="${cols}" style="padding:8px 20px;font-size:11px;color:#4b5563;font-style:italic;">… ${rows.length - opts.maxTableRows} more rows not shown in PDF. Use Export HTML or CSV for the full table.</td>`;
+          tb.appendChild(note);
+        });
+      }
+      clone.querySelectorAll('.overflow-x-auto, .table-scroll, .overflow-y-auto').forEach(el => { el.style.overflow = 'visible'; el.style.maxHeight = 'none'; el.style.maxWidth = '100%'; });
+      // Wait for the chart images to decode so layout measurements and html2canvas see them.
+      await Promise.all(Array.from(root.querySelectorAll('img')).map(i => i.decode().catch(() => {})));
+      return root;
+    },
+    _restoreCharts() {
+      if (this._savedCollapsed) { this.collapsedSections = this._savedCollapsed; this._savedCollapsed = null; }
+      if (!this.report) return;
+      this.renderPhase = 5;
+      this.chartsRendered = false;  // lets a back-to-back export wait for the re-render
+      this.$nextTick(() => {
+        document.querySelectorAll('canvas[data-chart]').forEach(c => {
+          const ex = Chart.getChart(c);
+          if (ex) ex.destroy();
+        });
+        renderCharts(this.report);
+        this.chartsRendered = true;
+      });
+    },
+    async _prepareForSnapshot() {
+      // Expand collapsed sections so the export contains the whole report (restored in _restoreCharts).
+      this._savedCollapsed = { ...this.collapsedSections };
+      this.collapsedSections = {};
+      // Make sure every lazily rendered section (and its charts) is on the page first.
+      for (let i = 0; i < 30 && !(this.chartsRendered && this.renderPhase >= 5); i++) {
+        await new Promise(r => setTimeout(r, 100));
+      }
+      await this.$nextTick();
+      await new Promise(r => requestAnimationFrame(() => setTimeout(r, 400)));
     },
     async exportPdf() {
       if (!this.report.parsed) return;
       this.pdfExporting = true;
-      await this.$nextTick();
-      await new Promise(r => setTimeout(r, 1100));
-
-      const sourceContent = document.getElementById('report-content');
-      if (!sourceContent) { this.pdfExporting = false; return; }
+      await this._prepareForSnapshot();
 
       if (typeof html2pdf === 'undefined') {
         this.pdfExporting = false;
@@ -786,145 +1010,9 @@ document.addEventListener('alpine:init', () => {
       const pdfPageWidthMm = 420;
       const pdfContentWidthPx = Math.round((pdfPageWidthMm - pdfMargin[1] - pdfMargin[3]) * 96 / 25.4);
 
-      const exportRoot = document.createElement('div');
-      exportRoot.setAttribute('x-ignore', '');
-      exportRoot.style.cssText = 'width:100%;background:#0a0e17;color:#e5e7eb;padding:24px;font-family:sans-serif;';
-      exportRoot.innerHTML = this.buildExportHeader();
-      const contentClone = sourceContent.cloneNode(true);
-      exportRoot.appendChild(contentClone);
-
-      function renderAlpineToStatic(element, report) {
-        function getValue(obj, path) {
-          if (!path) return null;
-          const parts = path.split('.');
-          let current = obj;
-          for (const part of parts) {
-            if (current && current[part] !== undefined) current = current[part];
-            else return null;
-          }
-          return current;
-        }
-        function formatNum(v) { return v != null ? Number(v).toLocaleString() : '\u2014'; }
-        function formatPct(v) { return v != null ? v + '%' : '\u2014'; }
-        function formatBytes(b) {
-          if (b == null) return '\u2014';
-          for (const u of ['B','KB','MB','GB','TB']) { if (Math.abs(b) < 1024) return b.toFixed(b < 10 && u !== 'B' ? 2 : 0) + ' ' + u; b /= 1024; }
-          return b.toFixed(2) + ' PB';
-        }
-        function healthLabel(h) {
-          return h === 'healthy' ? 'Healthy' : h === 'degraded' ? 'Degraded' : h === 'critical' ? 'Critical' : null;
-        }
-
-        element.querySelectorAll('[x-text]').forEach(el => {
-          const expr = el.getAttribute('x-text').trim();
-          let value = null;
-          if (expr.includes('formatNum(')) {
-            const m = expr.match(/formatNum\(([^)]+)\)/);
-            if (m) value = formatNum(getValue(report, m[1]));
-          } else if (expr.includes('formatPct(')) {
-            const m = expr.match(/formatPct\(([^)]+)\)/);
-            if (m) value = formatPct(getValue(report, m[1]));
-          } else if (expr.includes('formatBytes(')) {
-            const m = expr.match(/formatBytes\(([^)]+)\)/);
-            if (m) value = formatBytes(getValue(report, m[1]));
-          } else if (expr.includes('healthLabel(')) {
-            const m = expr.match(/healthLabel\(([^)]+)\)/);
-            if (m) value = healthLabel(getValue(report, m[1]));
-          } else if (expr.includes(' || ')) {
-            const parts = expr.split('||').map(p => p.trim());
-            for (const part of parts) {
-              let val = null;
-              if (part.startsWith('report.')) val = getValue(report, part.replace('report.', ''));
-              else if (part.match(/^['"].*['"]$/)) val = part.slice(1, -1);
-              else { const sm = part.match(/(\w+)\.(\w+)/); if (sm) val = getValue(report, sm[1]+'.'+sm[2]); }
-              if (val !== null && val !== undefined && val !== '') { value = String(val); break; }
-            }
-            if (!value) value = '\u2014';
-          } else if (expr.startsWith('report.')) {
-            const val = getValue(report, expr.replace('report.', ''));
-            value = val != null ? (typeof val === 'number' ? val.toLocaleString() : String(val)) : '\u2014';
-          } else {
-            const val = getValue(report, expr.replace(/^report\./, ''));
-            value = val != null ? (typeof val === 'number' ? val.toLocaleString() : String(val)) : '\u2014';
-          }
-          if (value !== null && value !== undefined) el.textContent = value;
-          el.removeAttribute('x-text');
-        });
-
-        element.querySelectorAll('[x-for]').forEach(el => {
-          const expr = el.getAttribute('x-for');
-          const match = expr.match(/\((\w+),\s*(\w+)\)\s+in\s+([^\s]+)/);
-          if (!match) return;
-          const itemName = match[1], indexName = match[2];
-          const dataPath = match[3].replace(/^report\./, '');
-          const data = getValue(report, dataPath);
-          const parent = el.parentNode;
-          if (!data || !Array.isArray(data) || data.length === 0) { el.remove(); return; }
-          const tpl = el.cloneNode(true);
-          tpl.removeAttribute('x-for');
-          data.forEach((item, idx) => {
-            const row = tpl.cloneNode(true);
-            row.querySelectorAll('[x-text]').forEach(cell => {
-              const cellExpr = cell.getAttribute('x-text');
-              let value = null;
-              if (cellExpr.includes(itemName + '.')) {
-                const path = cellExpr.replace(itemName + '.', '');
-                const val = getValue(item, path);
-                value = val != null ? (typeof val === 'number' ? val.toLocaleString() : String(val)) : '\u2014';
-              } else if (cellExpr.includes(indexName)) {
-                value = String(idx + 1);
-              } else if (cellExpr.includes('formatNum(')) {
-                const m2 = cellExpr.match(/formatNum\(([^)]+)\)/);
-                if (m2) { const p = m2[1].replace(itemName+'.',''); value = formatNum(getValue(item, p)); }
-              } else if (cellExpr.includes('formatPct(')) {
-                const m2 = cellExpr.match(/formatPct\(([^)]+)\)/);
-                if (m2) { const p = m2[1].replace(itemName+'.',''); value = formatPct(getValue(item, p)); }
-              } else if (cellExpr.includes('formatBytes(')) {
-                const m2 = cellExpr.match(/formatBytes\(([^)]+)\)/);
-                if (m2) { const p = m2[1].replace(itemName+'.',''); value = formatBytes(getValue(item, p)); }
-              } else {
-                const val = getValue(item, cellExpr.replace(/^report\./, ''));
-                value = val != null ? (typeof val === 'number' ? val.toLocaleString() : String(val)) : '\u2014';
-              }
-              if (value !== null && value !== undefined) cell.textContent = value;
-              cell.removeAttribute('x-text');
-            });
-            row.querySelectorAll('[class]').forEach(cell => {
-              cell.className = cell.className.split(' ').filter(c => !c.includes('{') && !c.includes('}') && !c.includes('"')).join(' ');
-            });
-            parent.insertBefore(row, el);
-          });
-          parent.removeChild(el);
-        });
-
-        element.querySelectorAll('[x-data], [x-init], [x-cloak]').forEach(el => {
-          Array.from(el.attributes).forEach(attr => {
-            if (attr.name.startsWith('x-') || attr.name.startsWith('@') || attr.name === 'x-data' || attr.name === 'x-init' || attr.name === 'x-cloak') el.removeAttribute(attr.name);
-          });
-        });
-      }
-
-      renderAlpineToStatic(contentClone, this.report);
-
-      const liveCanvases = sourceContent.querySelectorAll('canvas[data-chart]');
-      const clonedCanvases = contentClone.querySelectorAll('canvas[data-chart]');
-      liveCanvases.forEach((liveCanvas, i) => {
-        const cloneCanvas = clonedCanvases[i];
-        if (!cloneCanvas || liveCanvas.width === 0 || liveCanvas.height === 0) return;
-        try {
-          const chart = Chart.getChart(liveCanvas);
-          if (chart) chart.update('none');
-          const img = document.createElement('img');
-          img.src = liveCanvas.toDataURL('image/png', 1.0);
-          img.style.cssText = 'width:100%;height:auto;max-width:100%;display:block;';
-          img.setAttribute('data-chart-replaced', 'true');
-          cloneCanvas.parentNode.replaceChild(img, cloneCanvas);
-        } catch(e) { console.warn('Chart conversion failed:', e); }
-      });
-
-      contentClone.querySelectorAll('[style*="display: none"], [style*="display:none"], .hidden, [hidden]').forEach(el => el.remove());
-      contentClone.querySelectorAll('.overflow-x-auto').forEach(el => { el.style.overflow = 'visible'; el.style.maxWidth = '100%'; });
-      contentClone.querySelectorAll('.rounded-xl').forEach(el => { el.style.breakInside = 'avoid'; el.style.pageBreakInside = 'avoid'; });
+      const exportRoot = await this._buildStaticSnapshot({ maxTableRows: 100 });
+      if (!exportRoot) { this.pdfExporting = false; return; }
+      exportRoot.style.width = pdfContentWidthPx + 'px';
 
       const prevOverflowX = document.documentElement.style.overflowX;
       document.documentElement.style.overflowX = 'hidden';
@@ -933,11 +1021,14 @@ document.addEventListener('alpine:init', () => {
       const opt = {
         margin: pdfMargin,
         filename: `loglens-report-${this.report.log_type}-${Date.now()}.pdf`,
-        image: { type: 'jpeg', quality: 0.98 },
+        image: { type: 'jpeg', quality: 0.92 },
         html2canvas: {
-          scale: 2, useCORS: true, letterRendering: true, backgroundColor: '#0a0e17',
+          scale: 2, useCORS: true, letterRendering: true, backgroundColor: '#ffffff',
+          scrollX: 0, scrollY: 0,  // otherwise the page's scroll offset shows up as a blank band at the top
           windowWidth: pdfContentWidthPx, logging: false,
           onclone: (doc) => {
+            // html2canvas copies <html data-theme>; force the light export palette on the clone.
+            doc.documentElement.removeAttribute('data-theme');
             const imgs = doc.querySelectorAll('img');
             return Promise.all(Array.from(imgs).map(img => {
               if (img.complete) return Promise.resolve();
@@ -946,11 +1037,54 @@ document.addEventListener('alpine:init', () => {
           }
         },
         jsPDF: { unit: 'mm', format: 'a3', orientation: 'landscape', compress: true },
-        pagebreak: { mode: ['css', 'avoid-all', 'legacy'], after: '.page-break-after' },
+        pagebreak: { mode: ['css', 'legacy'], avoid: ['.pdf-avoid', 'tr'], after: '.page-break-after' },
       };
 
       try {
-        const pdf = await html2pdf().set(opt).from(exportRoot).toPdf().get('pdf');
+        // Browsers cap canvas height (~32k px), so render the report in chunks of sections,
+        // each starting on a new page, instead of one giant canvas.
+        const blocks = [];
+        const header = exportRoot.firstElementChild;
+        const body = exportRoot.lastElementChild;
+        // A3 landscape printable height in CSS px at the export width.
+        const pageHeightPx = Math.floor((297 - pdfMargin[0] - pdfMargin[2]) * 96 / 25.4);
+        // Keep cards that fit on a page together; let taller ones (long tables) split between rows.
+        exportRoot.querySelectorAll('.rounded-xl').forEach(el => {
+          if (el.offsetHeight > 0 && el.offsetHeight < pageHeightPx * 0.9) el.classList.add('pdf-avoid');
+        });
+        const flat = [];
+        const collect = el => {
+          const kids = Array.from(el.children).filter(k => k.offsetHeight > 0);
+          if (el.offsetHeight > 2500 && kids.length > 1) kids.forEach(collect);
+          else if (el.offsetHeight > 0) flat.push(el);
+        };
+        Array.from(body.children).forEach(collect);
+        const maxChunkPx = 6000;
+        let cur = [header], curH = header.offsetHeight;
+        flat.forEach(el => {
+          const h = el.offsetHeight;
+          if (cur.length && curH + h > maxChunkPx) { blocks.push(cur); cur = []; curH = 0; }
+          cur.push(el); curH += h;
+        });
+        if (cur.length) blocks.push(cur);
+        const chunkEls = blocks.map(group => {
+          const wrap = document.createElement('div');
+          wrap.className = 'export-light';
+          wrap.style.cssText = `width:${pdfContentWidthPx}px;padding:24px;`;
+          const inner = document.createElement('div');
+          inner.className = 'space-y-6';
+          group.forEach(el => inner.appendChild(el.cloneNode(true)));
+          wrap.appendChild(inner);
+          return wrap;
+        });
+        document.body.removeChild(exportRoot);
+        // Cloned chart images (large data URLs) must be decoded before html2canvas paints them.
+        await Promise.all(chunkEls.flatMap(w => Array.from(w.querySelectorAll('img')).map(i => i.decode().catch(() => {}))));
+        let worker = html2pdf().set(opt).from(chunkEls[0]).toPdf();
+        for (let i = 1; i < chunkEls.length; i++) {
+          worker = worker.get('pdf').then(p => { p.addPage(); }).from(chunkEls[i]).toContainer().toCanvas().toPdf();
+        }
+        const pdf = await worker.get('pdf');
         const pageCount = pdf.internal.getNumberOfPages();
         const pageWidth = pdf.internal.pageSize.getWidth();
         const pageHeight = pdf.internal.pageSize.getHeight();
@@ -958,11 +1092,10 @@ document.addEventListener('alpine:init', () => {
         for (let i = 1; i <= pageCount; i++) {
           pdf.setPage(i);
           pdf.setFontSize(7);
-          pdf.setTextColor(100, 100, 100);
+          pdf.setTextColor(55, 65, 81);
           pdf.text(`LogLens · ${this.report.log_type_label || this.report.log_type}`, 10, 8);
           pdf.text(`Generated ${stamp}`, pageWidth - 10, 8, { align: 'right' });
           pdf.setFontSize(8);
-          pdf.setTextColor(140, 140, 140);
           pdf.text(`Page ${i} of ${pageCount}`, pageWidth / 2, pageHeight - 6, { align: 'center' });
         }
         pdf.save(opt.filename);
@@ -973,18 +1106,43 @@ document.addEventListener('alpine:init', () => {
       } finally {
         if (document.body.contains(exportRoot)) document.body.removeChild(exportRoot);
         document.documentElement.style.overflowX = prevOverflowX;
-        if (this.report) {
-          this.renderPhase = 5;
-          this.$nextTick(() => {
-            document.querySelectorAll('canvas[data-chart]').forEach(c => {
-              const ex = Chart.getChart(c);
-              if (ex) ex.destroy();
-            });
-            renderCharts(this.report);
-            this.chartsRendered = true;
-          });
-        }
+        this._restoreCharts();
         this.pdfExporting = false;
+      }
+    },
+    async exportHtml() {
+      if (!this.report.parsed) return;
+      this.htmlExporting = true;
+      try {
+        await this._prepareForSnapshot();
+        const snap = await this._buildStaticSnapshot();
+        if (!snap) return;
+        // Inline the stylesheets so the file opens offline with identical styling.
+        let css = '';
+        for (const sheet of Array.from(document.styleSheets)) {
+          try { css += Array.from(sheet.cssRules).map(r => r.cssText).join('\n') + '\n'; } catch (e) { /* cross-origin sheet */ }
+        }
+        const esc = t => String(t).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+        const title = `LogLens Report — ${this.report.log_type_label || this.report.log_type}${this.report.filename ? ' — ' + this.report.filename : ''}`;
+        const doc = `<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>${esc(title)}</title>
+<style>${css}
+body{margin:0;background:#ffffff}
+.export-light{max-width:1600px;margin:0 auto}
+@media print{.export-light{max-width:none}}
+</style></head>
+<body>${snap.outerHTML}</body></html>`;
+        const blob = new Blob([doc], {type: 'text/html'});
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a'); a.href = url; a.download = `loglens-report-${this.report.log_type}-${Date.now()}.html`;
+        a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+      } catch (e) {
+        console.error('HTML export failed:', e);
+        this._showToast('HTML export failed.', 'error', 5000);
+      } finally {
+        this._restoreCharts();
+        this.htmlExporting = false;
       }
     },
     formatBytes(b) {
@@ -1714,7 +1872,7 @@ function renderBatchCharts(reports) {
       <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-14 flex items-center justify-between">
         <a href="/" class="flex items-center gap-2.5">
           <div class="w-8 h-8 rounded-lg flex items-center justify-center" style="background:var(--c-surface-raised);border:1px solid var(--c-border)">
-            <svg class="w-4 h-4" style="color:var(--c-accent)" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <svg class="w-4 h-4" style="color:var(--c-tx-accent)" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
               <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
             </svg>
           </div>
@@ -1772,7 +1930,7 @@ function renderBatchCharts(reports) {
                 <input type="file" x-ref="fileInput" class="hidden" @change="file=$event.target.files[0]; if(file) inputMode='file'">
                 <template x-if="!file">
                   <div>
-                    <svg class="w-10 h-10 mx-auto mb-3" style="color:var(--c-accent-mid)" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5">
+                    <svg class="w-10 h-10 mx-auto mb-3" style="color:var(--c-tx-accent)" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5">
                       <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5"/>
                     </svg>
                     <p class="text-gray-400 text-sm">Drop a log file here or click to browse</p>
@@ -1817,7 +1975,7 @@ function renderBatchCharts(reports) {
                   @click="$refs.batchFileInput.click()"
                   role="button" tabindex="0" @keydown.enter="$refs.batchFileInput.click()">
                   <input type="file" x-ref="batchFileInput" class="hidden" multiple @change="Array.from($event.target.files).forEach(f => addBatchFile(f)); $event.target.value=''">
-                  <svg class="w-8 h-8 mx-auto mb-2" style="color:var(--c-accent-mid)" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5">
+                  <svg class="w-8 h-8 mx-auto mb-2" style="color:var(--c-tx-accent)" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15"/>
                   </svg>
                   <p class="text-gray-400 text-sm">Drop files here or click to add</p>
@@ -1827,7 +1985,7 @@ function renderBatchCharts(reports) {
                 <div class="space-y-2">
                   <template x-for="(bf, idx) in batchFiles" :key="idx">
                     <div class="flex items-center gap-3 p-3 rounded-lg bg-dark-700 border border-dark-600">
-                      <svg class="w-4 h-4 shrink-0" style="color:var(--c-accent-mid)" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+                      <svg class="w-4 h-4 shrink-0" style="color:var(--c-tx-accent)" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
                       <div class="flex-1 min-w-0">
                         <input type="text" x-model="bf.name" class="w-full bg-transparent text-white text-sm focus:outline-none border-b border-transparent focus:border-accent-500 transition">
                         <p class="text-xs text-gray-500" x-text="bf.content ? bf.content.split('\\n').filter(l=>l.trim()).length + ' lines' : 'Loading...'"></p>
@@ -2091,6 +2249,10 @@ function renderBatchCharts(reports) {
                 <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
                 Export CSV
               </button>
+              <button @click="exportHtml()" :disabled="htmlExporting" class="px-4 py-2 rounded-lg bg-dark-700 border border-dark-600 text-gray-300 hover:text-white hover:bg-dark-600 disabled:opacity-50 transition text-sm font-medium flex items-center gap-1.5">
+                <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4"/></svg>
+                <span x-text="htmlExporting ? 'Generating...' : 'Export HTML'"></span>
+              </button>
               <button @click="exportPdf()" :disabled="pdfExporting" class="px-4 py-2 rounded-lg bg-accent-500 hover:bg-accent-600 disabled:opacity-50 text-white transition text-sm font-medium flex items-center gap-1.5 min-h-[44px]">
                 <svg x-show="!pdfExporting" class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg>
                 <svg x-show="pdfExporting" class="animate-spin h-3.5 w-3.5" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" fill="none"/><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/></svg>
@@ -2153,6 +2315,72 @@ function renderBatchCharts(reports) {
                   <p class="text-xl font-bold text-white" :class="card.cls || ''" x-text="card.value"></p>
                 </div>
               </template>
+            </div>
+          </template>
+
+          <template x-if="report.findings && report.findings.length">
+            <div class="bg-dark-800 border border-dark-600 rounded-xl p-5">
+              <div class="flex items-center justify-between mb-4">
+                <h3 class="text-sm font-semibold text-gray-400 uppercase tracking-wider" style="border-left:3px solid var(--c-accent-mid);padding-left:10px">Findings &amp; Anomalies</h3>
+                <span class="text-xs text-gray-500" x-text="(() => { const c = {critical:0, warning:0, info:0}; report.findings.forEach(f => c[f.severity] = (c[f.severity]||0) + 1); return `${c.critical} critical · ${c.warning} warning · ${c.info} info`; })()"></span>
+              </div>
+              <div class="space-y-2">
+                <template x-for="(f, fi) in report.findings" :key="fi">
+                  <div class="flex gap-3 rounded-lg p-3 border"
+                    :class="{
+                      'bg-danger/10 border-danger/30': f.severity === 'critical',
+                      'bg-warning/10 border-warning/30': f.severity === 'warning',
+                      'bg-dark-700 border-dark-600': f.severity === 'info',
+                    }">
+                    <span class="mt-0.5 shrink-0 inline-flex px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase h-fit"
+                      :class="{
+                        'bg-danger/20 text-danger': f.severity === 'critical',
+                        'bg-warning/20 text-warning': f.severity === 'warning',
+                        'bg-accent-500/15 text-accent-400': f.severity === 'info',
+                      }" x-text="f.severity"></span>
+                    <div class="min-w-0">
+                      <p class="text-sm font-medium text-gray-200"><span x-text="f.title"></span> <span class="text-[10px] text-gray-500 uppercase tracking-wider ml-1" x-text="f.category"></span></p>
+                      <p class="text-xs text-gray-300 mt-0.5 leading-relaxed" x-text="f.detail"></p>
+                    </div>
+                  </div>
+                </template>
+              </div>
+            </div>
+          </template>
+
+          <template x-if="report.tables && report.tables.peak_hours && report.tables.peak_hours.length">
+            <div class="bg-dark-800 border border-dark-600 rounded-xl overflow-hidden">
+              <div class="px-5 py-3 border-b border-dark-600"><h4 class="text-sm font-medium text-gray-300">Peak Traffic Hours</h4></div>
+              <div class="overflow-x-auto table-scroll">
+                <table class="w-full text-sm">
+                  <thead><tr class="border-b border-dark-600">
+                    <th class="px-5 py-2.5 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">#</th>
+                    <th class="px-5 py-2.5 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Hour</th>
+                    <th class="px-5 py-2.5 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Requests</th>
+                    <th class="px-5 py-2.5 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Success</th>
+                    <th class="px-5 py-2.5 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Failures</th>
+                    <th class="px-5 py-2.5 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Error Rate</th>
+                    <th class="px-5 py-2.5 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">4xx / 5xx</th>
+                    <th class="px-5 py-2.5 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status Codes</th>
+                    <th class="px-5 py-2.5 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Avg / P95 RT</th>
+                  </tr></thead>
+                  <tbody>
+                    <template x-for="(row, pi) in report.tables.peak_hours" :key="row.hour">
+                      <tr class="border-b border-dark-700/50 hover:bg-dark-700/30">
+                        <td class="px-5 py-2.5 text-gray-500" x-text="pi + 1"></td>
+                        <td class="px-5 py-2.5 text-accent-400 font-mono text-xs whitespace-nowrap" x-text="row.hour"></td>
+                        <td class="px-5 py-2.5 text-gray-300" x-text="formatNum(row.requests)"></td>
+                        <td class="px-5 py-2.5 text-success" x-text="formatNum(row.success)"></td>
+                        <td class="px-5 py-2.5" :class="row.failures > 0 ? 'text-danger' : 'text-gray-400'" x-text="formatNum(row.failures)"></td>
+                        <td class="px-5 py-2.5" :class="row.error_rate > 5 ? 'text-danger' : row.error_rate > 0 ? 'text-warning' : 'text-gray-400'" x-text="row.error_rate + '%'"></td>
+                        <td class="px-5 py-2.5 text-gray-400" x-text="formatNum(row.client_errors) + ' / ' + formatNum(row.server_errors)"></td>
+                        <td class="px-5 py-2.5 text-gray-400 text-xs" x-text="Object.entries(row.status_codes || {}).map(([k,v]) => k+':'+v).join(' - ')"></td>
+                        <td class="px-5 py-2.5 text-gray-400 whitespace-nowrap" x-text="row.avg_rt != null ? row.avg_rt + 's / ' + row.p95_rt + 's' : '—'"></td>
+                      </tr>
+                    </template>
+                  </tbody>
+                </table>
+              </div>
             </div>
           </template>
 
@@ -2584,7 +2812,7 @@ function renderBatchCharts(reports) {
           </template>
 
           <template x-if="report.tables && renderPhase >= 4">
-            <div class="space-y-4">
+            <div id="report-tables" class="space-y-4 mt-6">
               <div @click="toggleSection('tables')" class="flex items-center gap-2 cursor-pointer select-none">
                 <svg class="w-4 h-4 transition-transform" :class="{'rotate-90': !isSectionCollapsed('tables')}" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
                 <h3 class="text-sm font-semibold text-gray-400 uppercase tracking-wider" style="border-left:3px solid var(--c-accent-mid);padding-left:10px">Detailed Tables</h3>
@@ -2635,6 +2863,9 @@ function renderBatchCharts(reports) {
                       <thead><tr class="border-b border-dark-600">
                         <th class="px-5 py-2.5 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Hour</th>
                         <th class="px-5 py-2.5 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Requests</th>
+                        <th class="px-5 py-2.5 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Success</th>
+                        <th class="px-5 py-2.5 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Failures</th>
+                        <th class="px-5 py-2.5 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Error Rate</th>
                         <th class="px-5 py-2.5 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Avg RT</th>
                         <th class="px-5 py-2.5 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">P95 RT</th>
                         <th class="px-5 py-2.5 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Max RT</th>
@@ -2645,6 +2876,9 @@ function renderBatchCharts(reports) {
                           <tr class="border-b border-dark-700/50 hover:bg-dark-700/30">
                             <td class="px-5 py-2.5 text-accent-400 font-mono text-xs" x-text="row.hour"></td>
                             <td class="px-5 py-2.5 text-gray-300" x-text="formatNum(row.requests)"></td>
+                            <td class="px-5 py-2.5 text-success" x-text="row.success != null ? formatNum(row.success) : '—'"></td>
+                            <td class="px-5 py-2.5" :class="row.failures > 0 ? 'text-danger' : 'text-gray-400'" x-text="row.failures != null ? formatNum(row.failures) : '—'"></td>
+                            <td class="px-5 py-2.5" :class="row.error_rate > 5 ? 'text-danger' : row.error_rate > 0 ? 'text-warning' : 'text-gray-400'" x-text="row.error_rate != null ? row.error_rate + '%' : '—'"></td>
                             <td class="px-5 py-2.5 text-gray-400" x-text="row.avg_rt != null ? row.avg_rt + 's' : '—'"></td>
                             <td class="px-5 py-2.5 text-gray-400" x-text="row.p95_rt != null ? row.p95_rt + 's' : '—'"></td>
                             <td class="px-5 py-2.5 text-gray-400" x-text="row.max_rt != null ? row.max_rt + 's' : '—'"></td>
@@ -2663,7 +2897,7 @@ function renderBatchCharts(reports) {
                         </template>
                       </tbody>
                       <template x-if="report.tables.hourly_performance.length > rowLimit('hourly_performance')">
-                        <tfoot><tr><td colspan="6" class="text-center py-2">
+                        <tfoot><tr><td colspan="9" class="text-center py-2">
                           <button @click="showMoreRows('hourly_performance')" class="px-3 py-1 text-xs rounded bg-dark-700 border border-dark-600 text-gray-400 hover:text-accent-400 hover:border-accent-500/30 transition">Show more</button>
                           <button @click="showAllRows('hourly_performance')" class="px-3 py-1 text-xs rounded bg-dark-700 border border-dark-600 text-gray-400 hover:text-accent-400 hover:border-accent-500/30 transition ml-2"><span x-text="'Show all (' + report.tables.hourly_performance.length + ')'"></span></button>
                         </td></tr></tfoot>
@@ -2857,7 +3091,7 @@ function renderBatchCharts(reports) {
               </template>
 
               <template x-if="report.tables.ip_details">
-                <div class="bg-dark-800 border border-dark-600 rounded-xl overflow-hidden">
+                <div class="bg-dark-800 border border-dark-600 rounded-xl overflow-hidden" x-data="{ get ipHasErrors() { return report.tables.ip_details.length > 0 && report.tables.ip_details[0].error_rate != null; } }">
                   <div class="px-5 py-3 border-b border-dark-600"><h4 class="text-sm font-medium text-gray-300">IP Details</h4></div>
                   <div class="overflow-x-auto table-scroll">
                     <table class="w-full text-sm">
@@ -2884,10 +3118,10 @@ function renderBatchCharts(reports) {
                         <template x-if="report.log_type !== 'csv'">
                           <th class="px-5 py-2.5 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Max RT</th>
                         </template>
-                        <template x-if="report.log_type === 'csv'">
+                        <template x-if="ipHasErrors">
                           <th class="px-5 py-2.5 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Errors</th>
                         </template>
-                        <template x-if="report.log_type === 'csv'">
+                        <template x-if="ipHasErrors">
                           <th class="px-5 py-2.5 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Error Rate</th>
                         </template>
                         <template x-if="report.log_type === 'csv'">
@@ -2922,10 +3156,10 @@ function renderBatchCharts(reports) {
                             <template x-if="report.log_type !== 'csv'">
                               <td class="px-5 py-2.5 text-gray-400" x-text="row.max_rt != null ? row.max_rt + 's' : '—'"></td>
                             </template>
-                            <template x-if="report.log_type === 'csv'">
+                            <template x-if="ipHasErrors">
                               <td class="px-5 py-2.5 text-gray-300" x-text="formatNum(row.error_count)"></td>
                             </template>
-                            <template x-if="report.log_type === 'csv'">
+                            <template x-if="ipHasErrors">
                               <td class="px-5 py-2.5">
                                 <span class="inline-flex px-1.5 py-0.5 rounded text-xs font-medium"
                                   :class="{
@@ -2950,7 +3184,7 @@ function renderBatchCharts(reports) {
                         </template>
                       </tbody>
                       <template x-if="report.tables.ip_details.length > rowLimit('ip_details')">
-                        <tfoot><tr><td :colspan="report.log_type === 'csv' ? 8 : 10" class="text-center py-2">
+                        <tfoot><tr><td :colspan="report.log_type === 'csv' ? 8 : 12" class="text-center py-2">
                           <button @click="showMoreRows('ip_details')" class="px-3 py-1 text-xs rounded bg-dark-700 border border-dark-600 text-gray-400 hover:text-accent-400 hover:border-accent-500/30 transition">Show more</button>
                           <button @click="showAllRows('ip_details')" class="px-3 py-1 text-xs rounded bg-dark-700 border border-dark-600 text-gray-400 hover:text-accent-400 hover:border-accent-500/30 transition ml-2"><span x-text="'Show all (' + report.tables.ip_details.length + ')'"></span></button>
                         </td></tr></tfoot>
@@ -3575,7 +3809,7 @@ function renderBatchCharts(reports) {
             <div class="bg-dark-800 border border-dark-600 rounded-xl overflow-hidden">
               <div class="px-5 py-3 border-b border-dark-600 flex items-center justify-between">
                 <h4 class="text-sm font-medium text-gray-300 flex items-center gap-2">
-                  <svg class="w-4 h-4" style="color:var(--c-accent-mid)" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+                  <svg class="w-4 h-4" style="color:var(--c-tx-accent)" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
                   <span x-text="r.filename || 'Report ' + (idx + 1)"></span>
                 </h4>
                 <div class="flex items-center gap-3">
@@ -4084,7 +4318,7 @@ function renderBatchCharts(reports) {
     @click.stop>
     <div class="flex items-center justify-between px-5 py-3 border-b border-dark-600">
       <h3 class="text-sm font-semibold text-gray-300 flex items-center gap-2">
-        <svg class="w-4 h-4" style="color:var(--c-accent-mid)" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
+        <svg class="w-4 h-4" style="color:var(--c-tx-accent)" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
         Context View
       </h3>
       <button @click="closeContext()" class="text-gray-500 hover:text-white transition p-1 rounded-lg hover:bg-dark-700">

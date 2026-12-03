@@ -216,3 +216,46 @@ def test_method_distribution():
     methods = {d["label"]: d["value"] for d in report["charts"]["method_distribution"]}
     assert methods.get("GET", 0) >= 1
     assert methods.get("POST", 0) >= 1
+
+
+def test_ip_details_error_counts():
+    lines = [
+        '10.0.0.1 - - [18/Jul/2025:10:00:00 +0500] "GET / HTTP/1.1" 200 100',
+        '10.0.0.1 - - [18/Jul/2025:10:00:01 +0500] "GET / HTTP/1.1" 499 0',
+        '10.0.0.1 - - [18/Jul/2025:10:00:02 +0500] "GET / HTTP/1.1" 400 0',
+        '10.0.0.1 - - [18/Jul/2025:10:00:03 +0500] "GET / HTTP/1.1" 502 0',
+        '10.0.0.2 - - [18/Jul/2025:10:00:04 +0500] "GET / HTTP/1.1" 200 100',
+    ]
+    report = NginxAccessParser().parse("\n".join(lines))
+    rows = {r["ip"]: r for r in report["tables"]["ip_details"]}
+    a, b = rows["10.0.0.1"], rows["10.0.0.2"]
+    assert (a["error_count"], a["client_errors"], a["server_errors"], a["error_rate"]) == (3, 2, 1, 75.0)
+    assert (b["error_count"], b["error_rate"]) == (0, 0)
+    assert report["summary"]["error_count"] == 3
+    assert sum(r["error_count"] for r in rows.values()) == report["summary"]["error_count"]
+    assert any("499: 1" in w for w in report["summary"]["warnings"])
+
+
+def test_findings_and_peak_hours():
+    lines = []
+    for i in range(60):
+        st = 200 if i % 2 else (499 if i % 3 == 0 else 400)
+        hr = 9 if i < 40 else 10
+        lines.append(f'10.0.0.{i % 3} - - [18/Jul/2025:{hr:02d}:00:{i % 60:02d} +0500] "GET /api/x?q={i} HTTP/1.1" {st} 10 rt=1.0 urt=0.9 uht=0.8 uct=0.001')
+    report = NginxAccessParser().parse("\n".join(lines))
+    peaks = report["tables"]["peak_hours"]
+    assert peaks[0]["hour"] == "2025-07-18 09:00"
+    assert peaks[0]["requests"] == 40
+    assert peaks[0]["success"] + peaks[0]["failures"] == 40
+    assert sum(h["failures"] for h in peaks) == report["summary"]["error_count"]
+    titles = [f["title"] for f in report["findings"]]
+    assert any("failed" in t for t in titles)
+    assert any(t.startswith("Peak hour #1") for t in titles)
+    assert all(f["severity"] in ("critical", "warning", "info") for f in report["findings"])
+    hp = report["tables"]["hourly_performance"][0]
+    assert {"success", "failures", "error_rate"} <= hp.keys()
+
+
+def test_findings_empty_log():
+    from app.analyzers.nginx_findings import build_findings
+    assert build_findings([], [], [], 10, 30) == []

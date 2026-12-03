@@ -2,6 +2,7 @@ import re
 from collections import Counter, defaultdict
 from app.parsers.base import BaseParser, MONTH_MAP
 from app.config import SLOW_THRESHOLD, CRITICAL_THRESHOLD
+from app.analyzers.nginx_findings import build_hourly_status, build_findings, peak_hours
 
 PATTERN = re.compile(
     r'(?P<ip>\S+) \S+ \S+ '
@@ -180,8 +181,15 @@ class NginxAccessParser(BaseParser):
         ip_table = []
         for ip, det in ip_details.items():
             s = _stats(det["rt_values"])
+            ip_4xx = sum(v for k, v in det["statuses"].items() if 400 <= k < 500)
+            ip_5xx = sum(v for k, v in det["statuses"].items() if k >= 500)
+            ip_errs = ip_4xx + ip_5xx
             ip_table.append({
                 "ip": ip, "total": det["total"],
+                "error_count": ip_errs,
+                "error_rate": round(ip_errs / det["total"] * 100, 2) if det["total"] else 0,
+                "client_errors": ip_4xx,
+                "server_errors": ip_5xx,
                 "first_seen": det["first_seen"], "last_seen": det["last_seen"],
                 "total_bytes": det["total_bytes"],
                 "avg_rt": s["avg"], "min_rt": s["min"], "max_rt": s["max"],
@@ -221,6 +229,15 @@ class NginxAccessParser(BaseParser):
 
         incidents = _detect_incidents(hourly_rt)
 
+        hourly_status = build_hourly_status(entries, self._hour_key)
+        hs_by_hour = {h["hour"]: h for h in hourly_status}
+        for row in hourly_perf:
+            hs = hs_by_hour.get(row["hour"], {})
+            row["success"] = hs.get("success", 0)
+            row["failures"] = hs.get("failures", 0)
+            row["error_rate"] = hs.get("error_rate", 0)
+        findings = build_findings(entries, ip_table, hourly_status, SLOW_THRESHOLD, CRITICAL_THRESHOLD)
+
         p95_all = _percentile(sorted(rt_values), 0.95) or 0
         max_all = max(rt_values) if rt_values else 0
         if max_all > CRITICAL_THRESHOLD:
@@ -229,6 +246,17 @@ class NginxAccessParser(BaseParser):
             health = "degraded"
         else:
             health = "healthy"
+
+        warnings = []
+        if max_all > CRITICAL_THRESHOLD:
+            warnings.append(f"Max response time {round(max_all, 3)}s exceeds critical threshold {CRITICAL_THRESHOLD}s")
+        elif max_all > SLOW_THRESHOLD:
+            warnings.append(f"Max response time {round(max_all, 3)}s exceeds slow threshold {SLOW_THRESHOLD}s")
+        if p95_all > SLOW_THRESHOLD:
+            warnings.append(f"P95 response time {p95_all}s exceeds slow threshold {SLOW_THRESHOLD}s")
+        if error_count:
+            err_codes = ", ".join(f"{k}: {v}" for k, v in sorted(status_counter.items()) if k >= 400)
+            warnings.append(f"{error_count} error responses ({round(error_count / parsed * 100, 2)}%) — {err_codes}")
 
         return {
             "log_type": "nginx_access",
@@ -240,14 +268,18 @@ class NginxAccessParser(BaseParser):
             "time_range": {"start": self.start_time, "end": self.end_time},
             "_entries": self.entries,
             "_line_numbers": self._line_numbers,
+            "findings": findings,
             "summary": {
                 "total_requests": parsed,
+                "success_count": parsed - error_count,
                 "unique_ips": len(ip_counter),
                 "unique_paths": len(path_counter),
                 "total_bytes": total_bytes,
                 "total_bytes_human": _human_bytes(total_bytes),
+                "error_count": error_count,
                 "error_rate": round(error_count / parsed * 100, 2) if parsed else 0,
                 "health": health,
+                "warnings": warnings,
                 "incident_count": len(incidents),
                 **_stats(rt_values),
             },
@@ -281,6 +313,7 @@ class NginxAccessParser(BaseParser):
                 "endpoint_performance": endpoint_table,
                 "hourly_performance": hourly_perf,
                 "incidents": incidents,
+                "peak_hours": peak_hours(hourly_status, 5),
             },
         }
 
