@@ -2,6 +2,12 @@
 
 Lightweight, self-hosted log analysis portal. Paste or upload log files and get instant interactive reports with charts, metrics, anomaly detection, and cross-references — nothing stored on disk.
 
+## Screenshots
+
+| Log Analysis | Interactive Report |
+| :-: | :-: |
+| ![Log Analysis](screenshots/analysis.svg) | ![Interactive Report](screenshots/report.svg) |
+
 ## Features
 
 ### Analysis
@@ -205,4 +211,4 @@ coverage report --fail-under=80        # Enforce 80% minimum
 
 ## License
 
-MIT
+Released under the [GNU General Public License v3.0](LICENSE).

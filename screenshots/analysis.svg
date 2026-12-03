@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720">
+  <rect width="1280" height="720" fill="#0d1117"/>
+  <rect x="64" y="48" width="1152" height="624" rx="12" fill="#161b22" stroke="#30363d" stroke-width="2"/>
+  <rect x="96" y="88" width="1088" height="96" rx="8" fill="#1c2333" stroke="#30363d"/>
+  <rect x="96" y="208" width="528" height="432" rx="8" fill="#1c2333" stroke="#30363d"/>
+  <rect x="656" y="208" width="528" height="432" rx="8" fill="#1c2333" stroke="#30363d"/>
+  <text x="640" y="352" fill="#c9d1d9" font-family="Segoe UI, sans-serif" font-size="42" font-weight="600" text-anchor="middle">LogLens — Log Analysis</text>
+  <text x="640" y="404" fill="#8b949e" font-family="Segoe UI, sans-serif" font-size="22" text-anchor="middle">Screenshot placeholder — replace with a real analysis capture</text>
+</svg>
