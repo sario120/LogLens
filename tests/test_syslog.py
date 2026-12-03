@@ -20,7 +20,7 @@ def test_parse_line_bsd():
     assert entry["pid"] == 1234
     assert entry["is_auth_failure"] is True
     assert entry["source_ip"] == "192.168.1.100"
-    assert entry["user"] == "192.168.1.100"
+    assert entry["user"] == "root"
 
 
 def test_parse_line_rsyslog():

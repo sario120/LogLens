@@ -3,6 +3,7 @@ import io
 import re
 import time
 from collections import Counter
+from app.analyzers import common_findings as cf
 from app.parsers.base import BaseParser
 from app.config import MAX_STORED_ENTRIES
 
@@ -48,8 +49,8 @@ class CsvParser(BaseParser):
     name = "csv"
     description = "CSV / tabular log data"
 
-    def __init__(self):
-        super().__init__()
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
         self._headers = []
         self._column_mapping = {}
         self._detected_columns = set()
@@ -266,8 +267,23 @@ class CsvParser(BaseParser):
     def _parse_line(self, line: str) -> dict | None:
         return self._parse_csv_row(line)
 
+    @staticmethod
+    def _status_int(e: dict) -> int | None:
+        try:
+            v = int(float(str(e.get("status", "")).strip()))
+        except (ValueError, TypeError):
+            return None
+        return v if 100 <= v <= 599 else None
+
+    def _is_failure(self, e: dict) -> bool:
+        if (e.get("level") or "").upper() in ("ERROR", "FATAL", "CRITICAL"):
+            return True
+        st = self._status_int(e)
+        return st is not None and st >= 400
+
     def _build_report(self, total: int, parsed: int) -> dict:
         entries = self.entries
+        entry_idx = {id(e): i for i, e in enumerate(entries)}
         detected = set(self._detected_columns)
         if entries and any(e.get("level") for e in entries):
             detected.add("level")
@@ -287,6 +303,7 @@ class CsvParser(BaseParser):
             hourly = Counter()
             daily = Counter()
             daily_by_level = {}
+            daily_fail = Counter()
             for e in entries:
                 ts = e.get("timestamp", "")
                 if ts:
@@ -294,6 +311,8 @@ class CsvParser(BaseParser):
                     day = self._day_key(ts)
                     daily[day] += 1
                     lvl = e.get("level", "UNKNOWN")
+                    if self._is_failure(e):
+                        daily_fail[day] += 1
                     if day not in daily_by_level:
                         daily_by_level[day] = Counter()
                     daily_by_level[day][lvl] += 1
@@ -306,8 +325,7 @@ class CsvParser(BaseParser):
             daily_perf = []
             for d in sorted(daily.keys()):
                 lvl_counts = daily_by_level.get(d, Counter())
-                error_count = sum(v for k, v in lvl_counts.items()
-                                  if k in ("ERROR", "FATAL", "CRITICAL"))
+                error_count = daily_fail[d]
                 warn_count = sum(v for k, v in lvl_counts.items() if k == "WARN")
                 info_count = sum(v for k, v in lvl_counts.items() if k == "INFO")
                 total_day = daily[d]
@@ -330,26 +348,9 @@ class CsvParser(BaseParser):
                 {"level": k, "count": v, "pct": round(v / parsed * 100, 2) if parsed else 0}
                 for k, v in levels.most_common()
             ]
-            error_count = sum(
-                v for k, v in levels.items()
-                if k in ("ERROR", "FATAL", "CRITICAL")
-            )
-            summary["error_count"] = error_count
-            summary["error_rate"] = round(error_count / parsed * 100, 2) if parsed else 0
-
             summary["matches_found"] = levels.get("INFO", 0)
             summary["no_match_count"] = levels.get("WARN", 0)
 
-            errors = [
-                e for e in entries
-                if (e.get("level") or "").upper() in ("ERROR", "FATAL", "CRITICAL")
-            ]
-            if errors:
-                tables["error_samples"] = [
-                    {k: e.get(k, "") for k in ["timestamp", "level", "message"] if e.get(k) is not None}
-                    | {"_entry_idx": entries.index(e)}
-                    for e in errors
-                ]
 
         if "message" in detected:
             messages = Counter(e.get("message", "UNKNOWN") for e in entries if e.get("message"))
@@ -417,7 +418,7 @@ class CsvParser(BaseParser):
                 if ip not in ip_data:
                     ip_data[ip] = {
                         "total": 0, "endpoints": Counter(), "methods": Counter(),
-                        "levels": Counter(), "users": set(),
+                        "levels": Counter(), "users": set(), "statuses": Counter(), "fail": 0,
                         "first_seen": e.get("timestamp", ""),
                         "last_seen": e.get("timestamp", ""),
                     }
@@ -429,6 +430,9 @@ class CsvParser(BaseParser):
                     det["methods"][e["method"]] += 1
                 if e.get("level"):
                     det["levels"][e["level"]] += 1
+                if e.get("status") not in (None, ""):
+                    det["statuses"][str(e["status"])] += 1
+                det["fail"] += self._is_failure(e)
                 if e.get("user"):
                     det["users"].add(e["user"])
                 ts = e.get("timestamp", "")
@@ -439,8 +443,7 @@ class CsvParser(BaseParser):
 
             ip_table = []
             for ip, det in ip_data.items():
-                error_count = sum(v for k, v in det["levels"].items()
-                                  if k in ("ERROR", "FATAL", "CRITICAL"))
+                error_count = det["fail"]
                 ip_table.append({
                     "ip": ip,
                     "total": det["total"],
@@ -451,7 +454,8 @@ class CsvParser(BaseParser):
                     "error_count": error_count,
                     "error_rate": round(error_count / det["total"] * 100, 2) if det["total"] else 0,
                     "unique_users": len(det["users"]),
-                    "status_codes": dict(det["levels"].most_common()),
+                    "status_codes": dict((det["statuses"] or det["levels"]).most_common()),
+                    "levels": dict(det["levels"].most_common()),
                 })
             ip_table.sort(key=lambda x: x["total"], reverse=True)
 
@@ -471,7 +475,7 @@ class CsvParser(BaseParser):
                 if ep not in ep_data:
                     ep_data[ep] = {
                         "total": 0, "ips": Counter(), "methods": Counter(),
-                        "levels": Counter(), "users": set(),
+                        "levels": Counter(), "users": set(), "fail": 0, "statuses": Counter(),
                     }
                 det = ep_data[ep]
                 det["total"] += 1
@@ -481,13 +485,15 @@ class CsvParser(BaseParser):
                     det["methods"][e["method"]] += 1
                 if e.get("level"):
                     det["levels"][e["level"]] += 1
+                if e.get("status") not in (None, ""):
+                    det["statuses"][str(e["status"])] += 1
+                det["fail"] += self._is_failure(e)
                 if e.get("user"):
                     det["users"].add(e["user"])
 
             ep_table = []
             for ep, det in ep_data.items():
-                error_count = sum(v for k, v in det["levels"].items()
-                                  if k in ("ERROR", "FATAL", "CRITICAL"))
+                error_count = det["fail"]
                 ep_table.append({
                     "endpoint": ep,
                     "total": det["total"],
@@ -497,6 +503,7 @@ class CsvParser(BaseParser):
                     "error_count": error_count,
                     "error_rate": round(error_count / det["total"] * 100, 2) if det["total"] else 0,
                     "unique_users": len(det["users"]),
+                    "status_codes": dict(det["statuses"].most_common()),
                 })
             ep_table.sort(key=lambda x: x["total"], reverse=True)
 
@@ -521,6 +528,41 @@ class CsvParser(BaseParser):
                 summary["total_bytes"] = round(total_bytes)
                 summary["total_bytes_human"] = self._human_bytes(total_bytes)
 
+        findings = []
+        if "level" in detected or "status" in detected:
+            failures = [e for e in entries if self._is_failure(e)]
+            warns = sum(1 for e in entries if not self._is_failure(e) and (e.get("level") or "").upper() == "WARN")
+            summary["error_count"] = len(failures)
+            summary["success_count"] = parsed - len(failures)
+            summary["warn_count"] = warns
+            summary["error_rate"] = cf.pct(len(failures), parsed)
+            if "status" in detected:
+                sts = [self._status_int(e) for e in entries]
+                summary["http_4xx"] = sum(1 for x in sts if x and 400 <= x < 500)
+                summary["http_5xx"] = sum(1 for x in sts if x and x >= 500)
+            if failures:
+                tables["error_samples"] = [
+                    {k: e.get(k, "") for k in ["timestamp", "level", "status", "message"] if e.get(k) is not None}
+                    | {"_entry_idx": entry_idx[id(e)]}
+                    for e in failures
+                ][:2000]
+            hourly_rows = cf.hourly_status(entries, self._hour_key, self._is_failure,
+                                           lambda e: (e.get("level") or "").upper() == "WARN")
+            fps = Counter(cf.fingerprint(str(e.get("message") or e.get("status") or "")) for e in failures)
+            findings = cf.base_findings(parsed, len(failures), warns, hourly_rows, fps, unit="rows")
+            if "timestamp" in detected:
+                tables["hourly_status"] = hourly_rows
+                tables["peak_hours"] = cf.peak_hours(hourly_rows)
+            for key, label in (("ip_details", "ip"), ("endpoint_details", "endpoint")):
+                worst = sorted((r for r in tables.get(key, []) if r["total"] >= 10 and r["error_count"]),
+                               key=lambda r: (-r["error_rate"], -r["total"]))[:3]
+                for r in worst:
+                    if r["error_rate"] >= 20:
+                        findings.append({"severity": "warning", "category": "errors",
+                                         "title": f"{label.upper() if label == 'ip' else 'Endpoint'} {r[label]}: {r['error_rate']}% failing",
+                                         "detail": f"{r['error_count']:,} of {r['total']:,} rows."})
+            crit = sum(1 for e in entries if (e.get("level") or "").upper() in ("FATAL", "CRITICAL"))
+            summary["health"], summary["warnings"] = cf.health(len(failures), parsed, crit)
         tables["all_rows"] = entries
 
         return {
@@ -533,6 +575,7 @@ class CsvParser(BaseParser):
             "time_range": {"start": self.start_time, "end": self.end_time},
             "_entries": self.entries,
             "_line_numbers": self._line_numbers,
+            "findings": cf.finalize(findings),
             "summary": summary,
             "charts": charts,
             "tables": tables,

@@ -1,16 +1,48 @@
 import re
 from collections import Counter, defaultdict
+from app.analyzers import common_findings as cf
 from app.parsers.base import BaseParser
-from app.config import SLOW_THRESHOLD
 
+# Any log_line_prefix that starts with a timestamp: "%m [%p] ", "%t [%p]: [%l-1] user=%u,db=%d,app=%a,client=%h ",
+# RDS "%t:%r:%u@%d:[%p]:", "%m [%p] %q%u@%d ", Docker image default, etc.
 PG_LINE = re.compile(
-    r'^(?P<timestamp>\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}\.\d+)'
-    r'\s+(?P<tz>\S+)'
-    r'\s+\[(?P<pid>\d+)\]'
-    r'\s+(?P<level>LOG|WARNING|ERROR|FATAL|PANIC|DEBUG|INFO|NOTICE|DETAIL|HINT|STATEMENT|CONTEXT)'
-    r'\s*:\s+'
-    r'(?P<message>.+)'
+    r'^(?P<timestamp>\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d+)?)'
+    r'\s*(?P<tz>[A-Z]{2,5}|[+-]\d{2}(?::?\d{2})?)?'
+    r'(?P<prefix>[^\n]{0,240}?)'
+    r'\b(?P<level>LOG|WARNING|ERROR|FATAL|PANIC|DEBUG\d?|INFO|NOTICE|DETAIL|HINT|STATEMENT|CONTEXT|QUERY|LOCATION)'
+    r':\s+'
+    r'(?P<message>.*)$'
 )
+PREFIX_PID = re.compile(r'\[(\d+)\]|\bpid=(\d+)')
+PREFIX_USERDB = re.compile(r'(?:\buser=(?P<u1>[^,\s]*),\s*db=(?P<d1>[^,\s]*))|(?P<u2>[\w.-]+)@(?P<d2>[\w.-]+)')
+PREFIX_CLIENT = re.compile(r'\b(?:client|host)=(?P<c>[^,\s\]]+)|:(?P<c2>\d{1,3}(?:\.\d{1,3}){3})\(\d+\):')
+CONTINUATION_LEVELS = {"DETAIL", "HINT", "STATEMENT", "CONTEXT", "QUERY", "LOCATION"}
+ERROR_LEVELS = ("ERROR", "FATAL", "PANIC")
+
+# message -> (category, label, severity)
+ERROR_CATEGORIES = [
+    (re.compile(r'deadlock detected', re.I), "deadlock", "Deadlocks", "critical"),
+    (re.compile(r'(?:remaining connection slots are reserved|too many connections|sorry, too many clients)', re.I),
+     "connections", "Connection limit reached", "critical"),
+    (re.compile(r'password authentication failed|no pg_hba\.conf entry|authentication failed|role ".*" does not exist', re.I),
+     "auth", "Authentication failures", "warning"),
+    (re.compile(r'duplicate key value violates unique constraint', re.I), "unique_violation", "Unique-constraint violations", "warning"),
+    (re.compile(r'violates foreign key constraint', re.I), "fk_violation", "Foreign-key violations", "warning"),
+    (re.compile(r'violates (?:not-null|check) constraint', re.I), "constraint", "NOT NULL / CHECK violations", "warning"),
+    (re.compile(r'canceling statement due to (?:statement|lock) timeout', re.I), "timeout", "Statement / lock timeouts", "warning"),
+    (re.compile(r'could not serialize access|could not obtain lock|lock timeout', re.I), "lock", "Serialization / lock failures", "warning"),
+    (re.compile(r'syntax error at or near|does not exist|column .* is ambiguous|invalid input syntax', re.I),
+     "query_error", "Query errors (syntax / missing objects / bad input)", "warning"),
+    (re.compile(r'out of memory|could not resize shared memory|No space left on device|could not (?:write|extend|fsync)', re.I),
+     "resources", "Memory / disk errors", "critical"),
+    (re.compile(r'was terminated by signal|terminating any other active server processes|database system is in recovery mode|'
+                r'server process .* exited|PANIC', re.I), "crash", "Server crashes / restarts", "critical"),
+    (re.compile(r'terminating connection due to (?:administrator command|idle|conflict)', re.I), "terminated", "Terminated connections", "info"),
+    (re.compile(r'the database system is (?:starting up|shutting down|in recovery)', re.I), "unavailable", "Connections refused during startup / shutdown", "warning"),
+]
+TEMP_FILE = re.compile(r'temporary file: path ".*?", size (\d+)')
+CONN_AUTH = re.compile(r'connection authorized: user=(\S+)(?: database=(\S+))?')
+CKPT_TOO_FREQ = re.compile(r'checkpoints are occurring too frequently', re.I)
 
 NON_PG_LINE = re.compile(r'^(?:PostgreSQL\s|LOG:\s)')
 
@@ -30,8 +62,6 @@ CKPT_SYNC = re.compile(r'sync=(\d+\.\d+)\s*s')
 CKPT_BUFFERS = re.compile(r'wrote\s+(\d+)\s+buffers')
 
 DURATION_EXTRACT = re.compile(r'duration:\s*([\d.]+)\s*ms')
-
-SLOW_QUERY_MS = SLOW_THRESHOLD * 1000.0
 
 # --- Advanced PG patterns ---
 LOCK_PATTERN = re.compile(
@@ -100,8 +130,8 @@ class PostgresParser(BaseParser):
     name = "postgres"
     description = "PostgreSQL logs (stderr format with timestamps)"
 
-    def __init__(self):
-        super().__init__()
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
         self._lock_events = []
         self._autovacuum_events = []
         self._replication_events = []
@@ -129,6 +159,18 @@ class PostgresParser(BaseParser):
         d = m.groupdict()
         message = d["message"].strip()
         level = d["level"]
+        if level.startswith("DEBUG"):
+            level = "DEBUG"
+        if level in CONTINUATION_LEVELS:
+            return None  # attached to the previous entry by _continue_entry
+        prefix = d.get("prefix") or ""
+        pm = PREFIX_PID.search(prefix)
+        d["pid"] = (pm.group(1) or pm.group(2)) if pm else "0"
+        um = PREFIX_USERDB.search(prefix)
+        db_user = (um.group("u1") or um.group("u2")) if um else None
+        db_name = (um.group("d1") or um.group("d2")) if um else None
+        cm = PREFIX_CLIENT.search(prefix)
+        client = (cm.group("c") or cm.group("c2")) if cm else None
 
         event = "other"
         table = None
@@ -205,13 +247,27 @@ class PostgresParser(BaseParser):
         elif level == "WARNING":
             event = "warning"
 
-        slow = duration_ms is not None and duration_ms >= SLOW_QUERY_MS
+        slow = duration_ms is not None and duration_ms >= self.slow_threshold * 1000.0
+        error_category = None
+        if level in ERROR_LEVELS or event == "lock":
+            for rx, cat, _label, _sev in ERROR_CATEGORIES:
+                if rx.search(message):
+                    error_category = cat
+                    break
+            else:
+                error_category = "other" if level in ERROR_LEVELS else None
+        if level in ERROR_LEVELS and event in ("other", "error"):
+            event = "error"
 
         return {
             "timestamp": d["timestamp"].replace(" ", "T", 1),
             "pid": int(d["pid"]),
             "level": level,
             "event": event,
+            "error_category": error_category,
+            "db_user": db_user or None,
+            "database": db_name or None,
+            "client": client,
             "message": message[:500],
             "table": table,
             "stmt_type": stmt_type,
@@ -219,6 +275,21 @@ class PostgresParser(BaseParser):
             "slow": slow,
             "normalized": normalized,
         }
+
+    def _continue_entry(self, last: dict, line: str) -> bool:
+        m = PG_LINE.match(line)
+        if m and m.group("level") in CONTINUATION_LEVELS:
+            key = m.group("level").lower()
+            if key == "statement" and last.get("level") in ERROR_LEVELS:
+                last["failed_statement"] = m.group("message")[:500]
+            else:
+                last.setdefault("details", []).append(f"{m.group('level')}: {m.group('message')[:300]}")
+            return True
+        if not m and last and (line[:1] in ("\t", " ") or not re.match(r'^\d{4}-\d{2}-\d{2}', line)):
+            # multi-line SQL statement continued on the next physical line
+            last["message"] = (last["message"] + " " + line.strip())[:500]
+            return True
+        return False
 
     def _hour_key(self, ts: str) -> str:
         if not ts:
@@ -395,8 +466,76 @@ class PostgresParser(BaseParser):
                 "min": round(min(lag_values), 2),
             }
 
+        idx = {id(e): i for i, e in enumerate(entries)}
+        is_fail = lambda e: e["level"] in ERROR_LEVELS
+        hourly_rows = cf.hourly_status(entries, self._hour_key, is_fail, lambda e: e["level"] == "WARNING")
+        err_fps = Counter(cf.fingerprint(e["message"]) for e in error_entries)
+        cat_counter = Counter(e["error_category"] for e in error_entries if e.get("error_category"))
+        findings = cf.base_findings(parsed, len(error_entries), len(warning_entries), hourly_rows, err_fps)
+
+        def add(sev, cat, title, detail):
+            findings.append({"severity": sev, "category": cat, "title": title, "detail": detail})
+
+        hints = {
+            "deadlock": "Two transactions lock the same rows in opposite order. Lock rows in a consistent order, keep transactions short.",
+            "connections": "max_connections is exhausted. Use a pooler (PgBouncer), fix connection leaks, or raise max_connections.",
+            "auth": "Check credentials of the connecting apps and pg_hba.conf rules.",
+            "unique_violation": "The app inserts rows that already exist. Use INSERT ... ON CONFLICT or check before insert.",
+            "fk_violation": "Rows reference missing parents. Check insert order / deletes.",
+            "timeout": "Queries exceed statement_timeout / lock_timeout. Look at slow queries and long-held locks.",
+            "lock": "Concurrent transactions conflict. Retry serialization failures in the app.",
+            "query_error": "Application sends invalid SQL or references missing tables/columns (often after a migration).",
+            "resources": "The server is short on memory or disk. Check work_mem, shared_buffers and free disk space.",
+            "crash": "A backend crashed and the server restarted. Check the entries just before it.",
+            "unavailable": "Clients connected while the server was starting or stopping.",
+        }
+        for cat, c in cat_counter.most_common():
+            meta = next(((lbl, sev) for _rx, k, lbl, sev in ERROR_CATEGORIES if k == cat), (cat, "warning"))
+            if cat == "other":
+                continue
+            sev = meta[1] if c >= 3 or meta[1] == "critical" else "info"
+            add(sev, "database", f"{meta[0]}: {c:,}", hints.get(cat, ""))
+        failed_stmts = Counter(_normalize_query(e["failed_statement"])[:160] for e in error_entries if e.get("failed_statement"))
+        for q, c in failed_stmts.most_common(3):
+            add("warning" if c >= 3 else "info", "database", f"Failing statement ({c:,}x): {q[:100]}", "Taken from the STATEMENT line after each error.")
+
+        if slow_queries:
+            add("warning" if len(slow_queries) >= 10 else "info", "performance",
+                f"{len(slow_queries):,} slow statements (>= {self.slow_threshold:g}s)",
+                f"Slowest {slow_queries[0]['duration_ms']:,.0f} ms: {slow_queries[0]['message'][:120]}")
+        slow_norm = Counter(e["normalized"][:160] for e in slow_queries if e.get("normalized"))
+        for q, c in slow_norm.most_common(2):
+            add("info", "performance", f"Slow query pattern ({c:,}x): {q[:100]}", "Check EXPLAIN (ANALYZE, BUFFERS) and indexes.")
+        if ckpt_metrics:
+            long_ckpt = sum(1 for e in checkpoints if (m := CKPT_TOTAL.search(e["message"])) and float(m.group(1)) >= 30)
+            if long_ckpt:
+                add("warning", "performance", f"{long_ckpt:,} checkpoints took 30s or longer (max {ckpt_metrics['total_max']}s)",
+                    "Long checkpoints mean heavy write I/O. Review checkpoint_timeout, max_wal_size and checkpoint_completion_target.")
+        freq = sum(1 for e in warning_entries if CKPT_TOO_FREQ.search(e["message"]))
+        if freq:
+            add("warning", "performance", f"Checkpoints occurring too frequently ({freq:,}x)", "Increase max_wal_size.")
+        temp = [int(m.group(1)) for e in entries if (m := TEMP_FILE.search(e["message"]))]
+        if temp:
+            add("warning" if len(temp) >= 10 else "info", "performance",
+                f"{len(temp):,} temporary files written (max {max(temp) / 1048576:,.1f} MB)",
+                "Sorts/hashes spill to disk. Consider raising work_mem for those queries.")
+        recoveries = event_counter.get("recovery", 0)
+        if recoveries:
+            add("critical", "availability", f"Database recovery ran {recoveries:,} time(s)", "The server was not shut down cleanly.")
+        if lock_by_type.get("wait"):
+            add("info", "database", f"{lock_by_type['wait']:,} lock waits logged", "log_lock_waits: sessions waited longer than deadlock_timeout.")
+        warn_fp = Counter(cf.fingerprint(e["message"]) for e in warning_entries)
+        for fp, c in warn_fp.most_common(2):
+            add("info", "database", f"Warning ({c:,}x): {fp[:100]}", "")
+
+        crit = level_counter.get("FATAL", 0) + level_counter.get("PANIC", 0)
+        extra = [f"{cat_counter[k]} {k.replace('_', ' ')}" for k in ("deadlock", "connections", "crash", "resources") if cat_counter.get(k)]
+        health, reasons = cf.health(len(error_entries), parsed, crit, extra)
+        users = Counter(m.group(1) for e in entries if (m := CONN_AUTH.search(e["message"])))
+
         return {
             "log_type": "postgres",
+            "findings": cf.finalize(findings),
             "log_type_label": "PostgreSQL Log",
             "total_lines": total,
             "parsed": parsed,
@@ -408,8 +547,18 @@ class PostgresParser(BaseParser):
             "summary": {
                 "total_entries": parsed,
                 "statements": event_counter.get("statement", 0),
-                "errors": event_counter.get("error", 0),
-                "warnings": event_counter.get("warning", 0),
+                "errors": len(error_entries),
+                "error_count": len(error_entries),
+                "fatal_count": crit,
+                "success_count": parsed - len(error_entries),
+                "error_rate": cf.pct(len(error_entries), parsed),
+                "warning_count": len(warning_entries),
+                "deadlocks": cat_counter.get("deadlock", 0),
+                "connection_limit_errors": cat_counter.get("connections", 0),
+                "auth_failures": cat_counter.get("auth", 0),
+                "connections": sum(users.values()),
+                "health": health,
+                "warnings": reasons,
                 "checkpoints": event_counter.get("checkpoint", 0),
                 "slow_queries": len(slow_queries),
                 "read_queries": read_stmts,
@@ -451,9 +600,10 @@ class PostgresParser(BaseParser):
                     for msg, c in warning_fingerprints.most_common()
                 ],
                 "top_errors": [
-                    {"label": e["message"][:120], "value": 1}
-                    for e in error_entries
+                    {"label": fp[:80] + ("..." if len(fp) > 80 else ""), "value": c}
+                    for fp, c in err_fps.most_common(20)
                 ],
+                "error_categories": [{"label": k, "value": v} for k, v in cat_counter.most_common()],
                 "duration_histogram": _build_duration_histogram(durations) if durations else None,
                 "top_tables_by_duration": [
                     {"label": t[:60], "value": round(v, 2)}
@@ -555,9 +705,16 @@ class PostgresParser(BaseParser):
                     for t, c in table_counter.most_common()
                 ],
                 "error_samples": [
-                    {"timestamp": e["timestamp"], "level": e["level"], "message": e["message"][:200], "_entry_idx": self.entries.index(e)}
+                    {"timestamp": e["timestamp"], "level": e["level"], "category": e.get("error_category"),
+                     "message": e["message"][:200], "statement": e.get("failed_statement"),
+                     "stack": "\n".join(e.get("details", [])) or None, "_entry_idx": idx[id(e)]}
                     for e in error_entries
+                ][:2000],
+                "error_categories": [
+                    {"category": k, "count": v, "pct": cf.pct(v, len(error_entries))} for k, v in cat_counter.most_common()
                 ],
+                "hourly_status": hourly_rows,
+                "peak_hours": cf.peak_hours(hourly_rows),
                 "warning_samples": [
                     {"timestamp": e["timestamp"], "level": "WARNING", "message": e["message"][:200]}
                     for e in warning_entries

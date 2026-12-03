@@ -1,0 +1,18 @@
+2025-07-18 14:30:00.123  ERROR 4242 --- [nio-8080-exec-1] c.e.api.OrderController : Request failed
+java.lang.NullPointerException: Cannot invoke "Order.getId()"
+	at com.example.api.OrderController.get(OrderController.java:42)
+	at java.base/java.lang.Thread.run(Thread.java:833)
+2025-07-18 14:30:01,456 - app.db - ERROR - query failed
+Traceback (most recent call last):
+  File "/app/db.py", line 10, in run
+ValueError: bad id
+2025-07-18 14:30:02,789 ERROR [main] com.example.Svc - Exception on startup
+[2025-07-18 14:30:03 +0000] [77] [ERROR] Worker (pid:78) was sent SIGKILL!
+time=2025-07-18T14:30:04Z level=warn msg="slow request" method=GET path=/api/users/42 status=200 duration=1.5s
+2025-07-18T14:30:05.000000Z 12 [ERROR] [MY-010584] [Repl] Slave I/O error
+1:M 18 Jul 2025 14:30:06.000 # Background saving error
+E0718 14:30:07.000000       1 reflector.go:138] Failed to watch *v1.Pod: unauthorized
+{"level":50,"time":1752849008000,"msg":"request errored","req":{"method":"POST","url":"/api/orders/9"},"res":{"statusCode":500},"responseTime":120}
+{"t":{"$date":"2025-07-18T14:30:09.000Z"},"s":"E","c":"NETWORK","msg":"Error receiving request"}
+{"@timestamp":"2025-07-18T14:30:10Z","log.level":"error","message":"upstream failed","http.response.status_code":502,"url.path":"/api/pay/7"}
+{"@t":"2025-07-18T14:30:11Z","@l":"Warning","@mt":"Retrying {Op}","Op":"save"}

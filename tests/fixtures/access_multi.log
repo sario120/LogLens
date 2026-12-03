@@ -1,0 +1,18 @@
+10.0.0.1 - - [18/Jul/2025:14:30:00 +0000] "GET /api/users/1 HTTP/1.1" 200 512 "-" "curl/8" rt=0.120 urt=0.110 uht=0.100 uct=0.001
+2001:db8::1 - alice [18/Jul/2025:14:30:01 +0000] "POST /login HTTP/2.0" 401 0 "https://x/" "Mozilla/5.0"
+example.com:443 10.0.0.2 - - [18/Jul/2025:14:30:02 +0000] "GET /index.html HTTP/1.1" 200 1024 "-" "Mozilla/5.0" 2345
+10.0.0.3 - - [18/Jul/2025:14:30:03 +0000] "GET / HTTP/1.1" 200 10 "-" "ua" 0.004
+10.0.0.4 - - [18/Jul/2025:14:30:04 +0000] "GET /svc HTTP/1.1" 502 0 "-" "ua" 12 "api@docker" "http://10.1.0.5:80" 30ms
+10.0.0.5 - - [18/Jul/2025:14:30:05 +0000] "\x16\x03\x01" 400 157 "-" "-"
+Jul 18 14:30:06 lb1 haproxy[123]: 10.0.0.6:51234 [18/Jul/2025:14:30:06.123] www~ api/srv1 10/0/30/69/109 503 2750 - - sC-- 1/1/1/1/0 0/0 "GET /api/x HTTP/1.1"
+http 2025-07-18T14:30:07.123456Z app/my-lb/50dc6c495c0c9188 10.0.0.7:2817 10.1.0.1:80 0.000 0.501 0.000 504 504 34 366 "GET http://lb.example.com:80/api/y?q=1 HTTP/1.1" "curl/7.46.0" - - arn:aws:elasticloadbalancing "Root=1-58337262" "-" "-" 0 2025-07-18T14:30:06.000000Z "forward" "-" "-" "10.1.0.1:80" "504" "-" "-"
+[2025-07-18T14:30:08.000Z] "GET /productpage HTTP/1.1" 200 - via_upstream - "-" 0 5293 35 34 "10.0.0.8" "Mozilla/5.0" "abc-123" "productpage:9080" "10.1.0.9:9080" outbound|9080||productpage.default.svc.cluster.local
+1752849009.123    120 10.0.0.9 TCP_MISS/200 1234 GET http://example.com/a - HIER_DIRECT/1.2.3.4 text/html
+{"time_local":"18/Jul/2025:14:30:10 +0000","remote_addr":"10.0.0.10","request":"GET /json HTTP/1.1","status":"500","body_bytes_sent":"0","request_time":"1.234","http_user_agent":"ua","upstream_response_time":"1.200"}
+{"level":"info","ts":1752849011.5,"logger":"http.log.access","msg":"handled request","request":{"remote_ip":"10.0.0.11","method":"GET","uri":"/caddy","proto":"HTTP/2.0","headers":{"User-Agent":["Mozilla"]}},"duration":0.0123,"size":42,"status":200}
+{"ClientHost":"10.0.0.12","RequestMethod":"PUT","RequestPath":"/traefik/3","RequestProtocol":"HTTP/1.1","DownstreamStatus":404,"DownstreamContentSize":19,"Duration":2500000,"StartUTC":"2025-07-18T14:30:12.000Z"}
+{"httpRequest":{"requestMethod":"GET","requestUrl":"https://x.com/gcp?a=1","status":503,"responseSize":"10","userAgent":"ua","remoteIp":"10.0.0.13","latency":"0.250s"},"timestamp":"2025-07-18T14:30:13Z"}
+{"ClientIP":"10.0.0.14","ClientRequestMethod":"GET","ClientRequestURI":"/cf","EdgeResponseStatus":403,"EdgeStartTimestamp":1752849014000000000,"EdgeResponseBytes":100}
+#Software: Microsoft Internet Information Services 10.0
+#Fields: date time s-ip cs-method cs-uri-stem cs-uri-query s-port cs-username c-ip cs(User-Agent) cs(Referer) sc-status sc-substatus sc-win32-status time-taken
+2025-07-18 14:30:15 10.1.1.1 GET /iis/page id=5 443 - 10.0.0.15 Mozilla/5.0+(Windows) - 500 19 0 812

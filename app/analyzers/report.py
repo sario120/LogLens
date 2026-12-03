@@ -4,33 +4,61 @@ import re
 from app.parsers import PARSERS
 from app.config import DETECT_SAMPLE_SIZE
 
+_M = lambda rx, w=1, flags=0: (re.compile(rx, flags), w)
+
+# (pattern, weight). Specific format markers weigh 2 so they beat generic ones (e.g. a HAProxy line carried
+# by syslog, or a PostgreSQL line that also "starts with a timestamp" like many app logs).
 TYPE_MARKERS = {
     "nginx_access": [
-        re.compile(r'\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\s+\S+\s+\S+\s+\[\d{2}/\w{3}/\d{4}:\d{2}:\d{2}:\d{2}'),
+        _M(r'^(?:[\w.-]+(?::\d+)? )?\S+ \S+ \S+ \[\d{1,2}/\w{3}/\d{4}:\d{2}:\d{2}:\d{2}[^\]]*\] "', 2),          # CLF / combined / vhost
+        _M(r'\d+:\d+ \[\d{2}/\w{3}/\d{4}:[\d:.]+\] \S+ \S+/\S+ -?\d+/-?\d+/-?\d+/', 3),                          # HAProxy
+        _M(r'^(?:https?|h2|grpcs|wss?) \d{4}-\d{2}-\d{2}T[\d:.]+Z \S+ [\d.:a-f]+:\d+ \S+ -?[\d.]+ -?[\d.]+ -?[\d.]+ \d{3}', 3),  # AWS ALB
+        _M(r'^\d{4}-\d{2}-\d{2}T[\d:.]+Z \S+ [\d.]+:\d+ \S+ -?[\d.]+ -?[\d.]+ -?[\d.]+ \d{3} \d{3} \d+ \d+ "', 3),  # classic ELB
+        _M(r'^\[\d{4}-\d{2}-\d{2}T[^\]]+\] "[A-Z]+ \S+ [^"]*" \d{3} ', 3),                                          # Envoy / Istio
+        _M(r'^\d{9,10}\.\d{3}\s+\d+ \S+ [A-Z_]+/\d{3} \d+ [A-Z]+ ', 3),                                              # Squid
+        _M(r'^#Fields: .*\bsc-status\b', 5),                                                                         # IIS / W3C
+        _M(r'^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} \S+ (?:GET|POST|PUT|DELETE|HEAD|OPTIONS|PATCH) /\S* \S+ \d+ ', 3),
+        _M(r'"logger"\s*:\s*"http\.log\.access', 3),                                                            # Caddy
+        # JSON access line: has an HTTP status + method/request, and is not an app log line (level + message)
+        _M(r'^\{(?!(?=.*"(?:level|severity|lvl|log\.level)"\s*:)(?=.*"(?:msg|message)"\s*:))'
+           r'(?=.*"(?:status|status_code|statusCode|DownstreamStatus|EdgeResponseStatus)"\s*:\s*"?\d{3}\b)'
+           r'(?=.*"(?:request|request_method|RequestMethod|method|ClientRequestMethod|uri|request_uri)"\s*:)', 2),     # JSON access
+        _M(r'"httpRequest"\s*:\s*\{.*"requestMethod"', 3),                                                         # GCP LB
     ],
     "nginx_error": [
-        re.compile(r'\d{4}/\d{2}/\d{2}\s+\d{2}:\d{2}:\d{2}\s+\[\w+\]\s+\d+#\d+:'),
+        _M(r'\d{4}/\d{2}/\d{2}\s+\d{2}:\d{2}:\d{2}\s+\[\w+\]\s+\d+#\d+:', 3),
+        _M(r'^\[(?:\w{3} )?\w{3} \d{1,2} \d{2}:\d{2}:\d{2}(?:\.\d+)? \d{4}\] \[(?:[\w-]+:)?\w+\]', 3),              # Apache
+        _M(r'^\[\d{2}-\w{3}-\d{4} \d{2}:\d{2}:\d{2}(?:\.\d+)?\] (?:NOTICE|WARNING|ERROR|ALERT):', 3),               # PHP-FPM
     ],
     "container": [
-        re.compile(r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d+z?\s+(stdout|stderr)', re.I),
+        _M(r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})?\s+(stdout|stderr)\s', 3, re.I),
     ],
     "syslog": [
-        re.compile(r'^\w{3}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}\s+\S+\s+\S+(\[\d+\])?:'),
-        re.compile(r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}.*\s+\S+\s+\S+(\[\d+\])?:'),
+        _M(r'^(?:<\d{1,3}>)?\w{3}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}\s+\S+\s+\S+?(\[\d+\])?:\s', 2),
+        _M(r'^(?:<\d{1,3}>)?\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\S*\s+\S+\s+[\w./@-]+(\[\d+\])?:\s', 2),
+        _M(r'^<\d{1,3}>1 \d{4}-\d{2}-\d{2}T', 3),                                                                    # RFC 5424
     ],
     "postgres": [
-        re.compile(r'\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}\.\d+\s+\S+\s+\[\d+\]\s+(?:LOG|WARNING|ERROR|FATAL|PANIC):'),
-        re.compile(r'duration:\s*[\d.]+\s*ms\s+statement:'),
-        re.compile(r'checkpoint (?:starting|complete):'),
-        re.compile(r'database system (?:is ready|was)'),
+        _M(r'^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d+)?\s*(?:[A-Z]{2,5}|[+-]\d{2}(?::?\d{2})?)?.{0,160}?\b'
+           r'(?:LOG|ERROR|FATAL|WARNING|PANIC|STATEMENT|DETAIL|HINT|CONTEXT):  ', 3),
+        _M(r'duration:\s*[\d.]+\s*ms\s+(?:statement|execute|parse|bind)', 3),
+        _M(r'checkpoint (?:starting|complete):', 3),
+        _M(r'database system (?:is ready|was)', 3),
     ],
     "api_backend": [
-        re.compile(r'^\{'),
-        re.compile(r'^\d{4}[-/]\d{2}[-/]\d{2}[T ]\d{2}:\d{2}:\d{2}'),
+        _M(r'^\{'),
+        _M(r'^\d{4}[-/]\d{2}[-/]\d{2}[T ]\d{2}:\d{2}:\d{2}'),
+        _M(r'^\d{4}-\d{2}-\d{2}[ T][\d:.,]+\s+(?:ERROR|WARN|INFO|DEBUG|TRACE)\s+\d+ --- ', 3),                       # Spring Boot
+        _M(r'^\d{4}-\d{2}-\d{2} [\d:,.]+ - [\w.]+ - (?:ERROR|WARNING|INFO|DEBUG|CRITICAL) - ', 3),                   # Python logging
+        _M(r'^\[\d{4}-\d{2}-\d{2} [\d:]+ [+-]\d{4}\] \[\d+\] \[(?:INFO|ERROR|WARNING|DEBUG|CRITICAL)\]', 3),         # gunicorn
+        _M(r'(?:^|\s)level=(?:debug|info|warn|warning|error|fatal|panic|trace)\b', 2, re.I),                        # logfmt
+        _M(r'^[IWEF]\d{4} \d{2}:\d{2}:\d{2}\.\d+\s+\d+ [\w.-]+:\d+\]', 3),                                           # klog
+        _M(r'^\d+:[MSCX] \d{1,2} \w{3} \d{4} \d{2}:\d{2}:\d{2}\.\d+ [.\-*#] ', 3),                                    # Redis
+        _M(r'\[(?:ERROR|Warning|Note|System)\] \[MY-\d+\]', 3),                                                       # MySQL 8
     ],
     "csv": [
-        re.compile(r'^"?[a-zA-Z_][a-zA-Z0-9_]*"?\s*,\s*"?[a-zA-Z_][a-zA-Z0-9_]*"?\s*,\s*"?[a-zA-Z_][a-zA-Z0-9_]*"?'),
-        re.compile(r'^(?:"[^"]*"|[^",]+)(?:\s*,\s*(?:"[^"]*"|[^",]+)){3,}'),
+        _M(r'^"?[a-zA-Z_][a-zA-Z0-9_]*"?\s*,\s*"?[a-zA-Z_][a-zA-Z0-9_]*"?\s*,\s*"?[a-zA-Z_][a-zA-Z0-9_]*"?'),
+        _M(r'^(?:"[^"]*"|[^",]+)(?:\s*,\s*(?:"[^"]*"|[^",]+)){3,}'),
     ],
 }
 
@@ -79,34 +107,40 @@ def detect_log_type(raw: str) -> tuple[str | None, float, dict[str, int]]:
     lines = raw.strip().splitlines()
     sample = lines[:DETECT_SAMPLE_SIZE] if len(lines) > DETECT_SAMPLE_SIZE else lines
     scores = {lt: 0 for lt in TYPE_MARKERS}
+    hits = {lt: 0 for lt in TYPE_MARKERS}   # matching lines, unweighted
 
     for line in sample:
         line = line.strip()
         if not line:
             continue
         for lt, patterns in TYPE_MARKERS.items():
-            for pat in patterns:
-                if pat.search(line):
-                    scores[lt] += 1
-                    break
+            best_w = 0
+            for pat, w in patterns:
+                if w > best_w and pat.search(line):
+                    best_w = w
+            scores[lt] += best_w
+            hits[lt] += best_w > 0
 
     if scores.get("csv", 0) > 0:
         if not detect_csv(raw):
             scores["csv"] = 0
+            hits["csv"] = 0
 
     total_matched = sum(scores.values())
     if not total_matched:
         return None, 0.0, scores
 
     best = max(scores, key=scores.get)
-    if scores[best] < 2 or scores[best] < len(sample) * 0.1:
+    if hits[best] < 2 or hits[best] < len(sample) * 0.1:
         return None, 0.0, scores
 
-    confidence = round(min(1.0, scores[best] / max(len(sample), 1)), 2)
+    # confidence = share of the weighted score that went to the winner
+    confidence = round(min(1.0, scores[best] / max(total_matched, 1)), 2)
     return best, confidence, scores
 
 
-def parse_and_analyze(raw: str, log_type: str | None = None, exclude_ips: list[str] | None = None, return_parser: bool = False):
+def parse_and_analyze(raw: str, log_type: str | None = None, exclude_ips: list[str] | None = None, return_parser: bool = False,
+                      slow_threshold: float | None = None, critical_threshold: float | None = None):
     detection_confidence = None
     detection_scores = None
     if not log_type or log_type == "auto":
@@ -124,7 +158,7 @@ def parse_and_analyze(raw: str, log_type: str | None = None, exclude_ips: list[s
         return (result, None) if return_parser else result
 
     try:
-        parser = PARSERS[log_type]()
+        parser = PARSERS[log_type](slow_threshold=slow_threshold, critical_threshold=critical_threshold)
         report = parser.parse(raw, exclude_ips=exclude_ips)
         report["detected_type"] = log_type
         if detection_confidence is not None:
@@ -157,7 +191,8 @@ def detect_log_type_from_file(filepath: str) -> tuple[str | None, float, dict[st
     return detect_log_type(raw_sample)
 
 
-def parse_and_analyze_file(filepath: str, log_type: str | None = None, exclude_ips: list[str] | None = None, return_parser: bool = False):
+def parse_and_analyze_file(filepath: str, log_type: str | None = None, exclude_ips: list[str] | None = None, return_parser: bool = False,
+                      slow_threshold: float | None = None, critical_threshold: float | None = None):
     """Parse and analyze from a file path (streaming, memory-efficient)."""
     detection_confidence = None
     detection_scores = None
@@ -177,7 +212,7 @@ def parse_and_analyze_file(filepath: str, log_type: str | None = None, exclude_i
         return (result, None) if return_parser else result
 
     try:
-        parser = PARSERS[log_type]()
+        parser = PARSERS[log_type](slow_threshold=slow_threshold, critical_threshold=critical_threshold)
         report = parser.parse_file(filepath, exclude_ips=exclude_ips)
         report["detected_type"] = log_type
         if detection_confidence is not None:

@@ -210,25 +210,13 @@ async def analyze(request: Request, file: UploadFile = File(None), log_type: str
 
         skip = [ip.strip() for ip in exclude_ips.split(",") if ip.strip()] if exclude_ips else []
 
-    # Apply per-session thresholds if provided
-    import app.config as _cfg
-    _orig_slow = _cfg.SLOW_THRESHOLD
-    _orig_critical = _cfg.CRITICAL_THRESHOLD
-    if slow_threshold:
-        try: _cfg.SLOW_THRESHOLD = float(slow_threshold)
-        except ValueError: pass
-    if critical_threshold:
-        try: _cfg.CRITICAL_THRESHOLD = float(critical_threshold)
-        except ValueError: pass
+    # Per-request thresholds go straight to the parser; no shared global state is mutated.
+    th = _thresholds(slow_threshold, critical_threshold)
 
-    try:
-        if file:
-            report, parser = await asyncio.to_thread(parse_and_analyze_file, tmp_path, log_type, skip or None, True)
-        else:
-            report, parser = await asyncio.to_thread(parse_and_analyze, raw, log_type, skip or None, True)
-    finally:
-        _cfg.SLOW_THRESHOLD = _orig_slow
-        _cfg.CRITICAL_THRESHOLD = _orig_critical
+    if file:
+        report, parser = await asyncio.to_thread(parse_and_analyze_file, tmp_path, log_type, skip or None, True, **th)
+    else:
+        report, parser = await asyncio.to_thread(parse_and_analyze, raw, log_type, skip or None, True, **th)
 
     if report.get("error"):
         if tmp_path and os.path.exists(tmp_path):
@@ -236,9 +224,22 @@ async def analyze(request: Request, file: UploadFile = File(None), log_type: str
         return JSONResponse(report)
     analysis_id = _cache_analysis(parser, report, tmp_path=tmp_path)
     report["analysis_id"] = analysis_id
-    report["slow_threshold"] = _cfg.SLOW_THRESHOLD
-    report["critical_threshold"] = _cfg.CRITICAL_THRESHOLD
+    report["slow_threshold"] = parser.slow_threshold
+    report["critical_threshold"] = parser.critical_threshold
     return JSONResponse(report)
+
+
+def _thresholds(slow, critical) -> dict:
+    out = {}
+    for key, val in (("slow_threshold", slow), ("critical_threshold", critical)):
+        try:
+            if val not in (None, ""):
+                v = float(val)
+                if v > 0:
+                    out[key] = v
+        except (TypeError, ValueError):
+            pass
+    return out
 
 
 @app.get("/api/context/{analysis_id}/{entry_idx}")
@@ -279,46 +280,34 @@ async def analyze_batch(request: Request):
 
     skip = [ip.strip() for ip in exclude_ips.split(",") if ip.strip()] if exclude_ips else []
 
-    # Apply per-session thresholds if provided
-    import app.config as _cfg
-    _orig_slow = _cfg.SLOW_THRESHOLD
-    _orig_critical = _cfg.CRITICAL_THRESHOLD
-    if slow_threshold:
-        try: _cfg.SLOW_THRESHOLD = float(slow_threshold)
-        except ValueError: pass
-    if critical_threshold:
-        try: _cfg.CRITICAL_THRESHOLD = float(critical_threshold)
-        except ValueError: pass
+    # Per-request thresholds go straight to the parser; no shared global state is mutated.
+    th = _thresholds(slow_threshold, critical_threshold)
 
-    try:
-        reports = []
-        def _parse_batch():
-            results = []
-            for f in files:
-                content = f.get("content", "")
-                fname = f.get("name", "unknown")
-                if not content.strip():
-                    results.append({"error": f"No content in {fname}", "filename": fname})
-                    continue
-                r, p = parse_and_analyze(content, log_type, exclude_ips=skip or None, return_parser=True)
-                r["filename"] = fname
-                results.append((r, p))
-            return results
-        results = await asyncio.to_thread(_parse_batch)
-        for item in results:
-            if isinstance(item, dict):
-                reports.append(item)
-            else:
-                r, p = item
-                if not r.get("error"):
-                    aid = _cache_analysis(p, r)
-                    r["analysis_id"] = aid
-                    r["slow_threshold"] = _cfg.SLOW_THRESHOLD
-                    r["critical_threshold"] = _cfg.CRITICAL_THRESHOLD
-                reports.append(r)
-    finally:
-        _cfg.SLOW_THRESHOLD = _orig_slow
-        _cfg.CRITICAL_THRESHOLD = _orig_critical
+    reports = []
+    def _parse_batch():
+        results = []
+        for f in files:
+            content = f.get("content", "")
+            fname = f.get("name", "unknown")
+            if not content.strip():
+                results.append({"error": f"No content in {fname}", "filename": fname})
+                continue
+            r, p = parse_and_analyze(content, log_type, exclude_ips=skip or None, return_parser=True, **th)
+            r["filename"] = fname
+            results.append((r, p))
+        return results
+    results = await asyncio.to_thread(_parse_batch)
+    for item in results:
+        if isinstance(item, dict):
+            reports.append(item)
+        else:
+            r, p = item
+            if not r.get("error"):
+                aid = _cache_analysis(p, r)
+                r["analysis_id"] = aid
+                r["slow_threshold"] = p.slow_threshold
+                r["critical_threshold"] = p.critical_threshold
+            reports.append(r)
 
     return JSONResponse({"reports": reports, "count": len(reports), "label": label})
 

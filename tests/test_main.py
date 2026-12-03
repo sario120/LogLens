@@ -162,8 +162,23 @@ def test_analyze_with_exclude_ips():
 def test_analyze_with_thresholds():
     headers = _auth_headers()
     sample = '10.0.0.1 - - [18/Jul/2025:10:00:00 +0500] "GET / HTTP/1.1" 200 100 rt=0.5'
-    response = client.post("/api/analyze", json={"content": sample, "slow_threshold": "5.0", "critical_threshold": "20.0"}, headers=headers)
+    response = client.post("/api/analyze", json={"content": sample, "log_type": "nginx_access", "slow_threshold": "5.0", "critical_threshold": "20.0"}, headers=headers)
     assert response.status_code == 200
+    data = response.json()
+    # the thresholds actually used are reported back (previously the defaults were always echoed)
+    assert data["slow_threshold"] == 5.0
+    assert data["critical_threshold"] == 20.0
+
+
+def test_thresholds_do_not_leak_between_requests():
+    import app.config as cfg
+    before = (cfg.SLOW_THRESHOLD, cfg.CRITICAL_THRESHOLD)
+    headers = _auth_headers()
+    sample = '10.0.0.1 - - [18/Jul/2025:10:00:00 +0500] "GET / HTTP/1.1" 200 100 rt=0.5'
+    client.post("/api/analyze", json={"content": sample, "log_type": "nginx_access", "slow_threshold": "0.1"}, headers=headers)
+    assert (cfg.SLOW_THRESHOLD, cfg.CRITICAL_THRESHOLD) == before
+    data = client.post("/api/analyze", json={"content": sample, "log_type": "nginx_access"}, headers=headers).json()
+    assert data["slow_threshold"] == before[0]
 
 
 def test_context_no_auth():

@@ -31,7 +31,30 @@ def test_detect_level_debug():
 
 
 def test_detect_level_trace():
-    assert _detect_level("function TRACE enter") == "TRACE"
+    assert _detect_level("TRACE function enter") == "TRACE"
+
+
+def test_level_word_mid_message_is_not_a_level():
+    # "completed with no error" / "error_count=0" must not be counted as errors
+    assert _detect_level("job completed with no error") == "UNKNOWN"
+    assert _detect_level("metrics error_count=0 warn_count=0") == "UNKNOWN"
+    assert _detect_level("[error] upstream timed out") == "ERROR"
+
+
+def test_inner_app_format_and_stack_folding():
+    log = "\n".join([
+        "2025-07-18T14:30:00.000Z stdout F 2025-07-18 14:30:00.000 ERROR 1 --- [main] c.e.Svc : boom",
+        "2025-07-18T14:30:00.001Z stdout F java.lang.NullPointerException: x",
+        "2025-07-18T14:30:00.002Z stdout F \tat com.example.Svc.run(Svc.java:10)",
+        '2025-07-18T14:30:01.000Z stdout F {"level":"warn","msg":"slow"}',
+        "2025-07-18T14:30:02.000Z stdout F all good, no error here",
+    ])
+    r = ContainerLogParser().parse(log)
+    assert r["summary"]["error_count"] == 1
+    assert r["summary"]["warn_count"] == 1
+    assert r["parsed"] == 3
+    assert r["tables"]["error_samples"][0]["stack"]
+    assert r["findings"]
 
 
 def test_detect_level_unknown():

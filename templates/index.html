@@ -604,6 +604,31 @@ document.addEventListener('alpine:init', () => {
       const a = document.createElement('a'); a.href = url; a.download = `loglens-report-${this.report.log_type}-${Date.now()}.json`;
       a.click(); URL.revokeObjectURL(url);
     },
+    breakdownTables(r) {
+      // Type-agnostic tables added by the parsers. Columns are declared here so each table reads well.
+      const T = (r && r.tables) || {};
+      const defs = [
+        { key: 'error_categories', title: 'Error Categories', cols: [['category', 'Category'], ['count', 'Count'], ['pct', '%']] },
+        { key: 'upstreams', title: 'Upstreams / Backends', cols: [['upstream', 'Upstream'], ['count', 'Errors'], ['breakdown', 'Breakdown']] },
+        { key: 'endpoint_details', title: 'Endpoints', when: r && r.log_type !== 'csv',
+          cols: [['endpoint', 'Endpoint'], ['total', 'Requests'], ['error_count', 'Errors'], ['error_rate', 'Error %'],
+                 ['client_errors', '4xx'], ['server_errors', '5xx'], ['avg_duration', 'Avg ms'], ['p95_duration', 'P95 ms'],
+                 ['max_duration', 'Max ms'], ['status_codes', 'Status Codes']] },
+        { key: 'exceptions', title: 'Exceptions', cols: [['exception', 'Exception'], ['count', 'Count'], ['last_seen', 'Last Seen'], ['sample', 'Sample']] },
+        { key: 'loggers', title: 'Loggers / Components', cols: [['logger', 'Logger'], ['count', 'Entries'], ['pct', '%'], ['errors', 'Errors'], ['warnings', 'Warnings']] },
+      ];
+      return defs.filter(d => Array.isArray(T[d.key]) && T[d.key].length && d.when !== false).map(d => {
+        const first = T[d.key][0];
+        return { key: d.key, title: d.title, rows: T[d.key],
+                 cols: d.cols.filter(([k]) => first[k] !== undefined).map(([k, label]) => ({ key: k, label })) };
+      });
+    },
+    cellText(v) {
+      if (v == null || v === '') return '—';
+      if (typeof v === 'object') return Object.entries(v).map(([k, n]) => k + ':' + n).join(' · ');
+      if (typeof v === 'number') return v.toLocaleString();
+      return String(v);
+    },
     _reportToText(r, idx) {
       const lines = [];
       if (idx != null) lines.push(`--- File ${idx + 1}${r.filename ? ': ' + r.filename : ''} ---`);
@@ -646,12 +671,22 @@ document.addEventListener('alpine:init', () => {
         lines.push('Peak Traffic Hours');
         lines.push('-'.repeat(50));
         r.tables.peak_hours.forEach((h, i) => {
-          lines.push(`  #${i + 1} ${h.hour}: ${h.requests.toLocaleString()} requests | success ${h.success.toLocaleString()} | failures ${h.failures.toLocaleString()} (${h.error_rate}%) | 4xx ${h.client_errors} / 5xx ${h.server_errors}`);
+          const http = h.client_errors !== undefined;
+          lines.push(`  #${i + 1} ${h.hour}: ${h.requests.toLocaleString()} ${http ? 'requests' : 'entries'} | success ${h.success.toLocaleString()} | failures ${h.failures.toLocaleString()} (${h.error_rate}%)`
+            + (http ? ` | 4xx ${h.client_errors} / 5xx ${h.server_errors}` : '')
+            + (h.warnings !== undefined ? ` | warnings ${h.warnings.toLocaleString()}` : ''));
           const codes = Object.entries(h.status_codes || {}).map(([c, n]) => `${c} (${n})`).join(', ');
           if (codes) lines.push(`      Status Codes: ${codes}${h.avg_rt != null ? ` | avg RT ${h.avg_rt}s, p95 ${h.p95_rt}s` : ''}`);
         });
         lines.push('');
       }
+
+      this.breakdownTables(r).forEach(t => {
+        lines.push(t.title);
+        lines.push('-'.repeat(50));
+        t.rows.slice(0, 25).forEach(row => lines.push('  ' + t.cols.map(c => `${c.label}: ${this.cellText(row[c.key])}`).join(' | ')));
+        lines.push('');
+      });
 
       const levelTable = r.tables && (r.tables.levels || r.tables.level_summary);
       if (levelTable && levelTable.length) {
@@ -2006,13 +2041,13 @@ function renderBatchCharts(reports) {
                 <label class="block text-sm font-medium text-gray-300 mb-2">Log Type</label>
                 <select x-model="logType" class="w-full px-4 py-3 rounded-lg bg-dark-700 border border-dark-600 text-white focus:outline-none focus:ring-2 focus:ring-accent-500 focus:border-transparent transition text-sm appearance-none">
                   <option value="auto">Auto-Detect</option>
-                  <option value="nginx_access">Nginx Access</option>
-                  <option value="nginx_error">Nginx Error</option>
-                  <option value="container">Container</option>
-                  <option value="syslog">Syslog</option>
-                  <option value="api_backend">API Backend</option>
+                  <option value="nginx_access">Web Access (Nginx, Apache, HAProxy, ALB, Envoy, IIS, JSON…)</option>
+                  <option value="nginx_error">Web Server Error (Nginx, Apache, PHP-FPM)</option>
+                  <option value="container">Container (Docker / K8s)</option>
+                  <option value="syslog">Syslog / Auth / journald</option>
+                  <option value="api_backend">Application (JSON, Spring, Python, Go, MySQL, Redis…)</option>
                   <option value="postgres">PostgreSQL</option>
-                  <option value="csv">CSV</option>
+                  <option value="csv">CSV / Tabular</option>
                 </select>
               </div>
             </div>
@@ -2097,13 +2132,13 @@ function renderBatchCharts(reports) {
             <select x-model="historyFilterType" @change="loadHistory()"
               class="px-3 py-2.5 rounded-lg bg-dark-700 border border-dark-600 text-white focus:outline-none focus:ring-2 focus:ring-accent-500 transition text-sm">
               <option value="all">All Types</option>
-              <option value="nginx_access">Nginx Access</option>
-              <option value="nginx_error">Nginx Error</option>
-              <option value="container">Container</option>
-              <option value="syslog">Syslog</option>
-              <option value="api_backend">API Backend</option>
+              <option value="nginx_access">Web Access (Nginx, Apache, HAProxy, ALB, Envoy, IIS, JSON…)</option>
+              <option value="nginx_error">Web Server Error (Nginx, Apache, PHP-FPM)</option>
+              <option value="container">Container (Docker / K8s)</option>
+              <option value="syslog">Syslog / Auth / journald</option>
+              <option value="api_backend">Application (JSON, Spring, Python, Go, MySQL, Redis…)</option>
               <option value="postgres">PostgreSQL</option>
-              <option value="csv">CSV</option>
+              <option value="csv">CSV / Tabular</option>
             </select>
           </div>
 
@@ -2276,12 +2311,12 @@ function renderBatchCharts(reports) {
               <template x-for="card in [
                 { show: report.summary.total_entries != null && report.log_type === 'postgres', label: 'Total Entries', value: formatNum(report.summary.total_entries), icon: 'M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2' },
                 { show: report.summary.statements != null && report.log_type === 'postgres', label: 'Statements', value: formatNum(report.summary.statements), icon: 'M13 10V3L4 14h7v7l9-11h-7z' },
-                { show: report.summary.slow_queries != null && report.log_type === 'postgres' && report.summary.slow_queries > 0, label: 'Slow Queries (>1s)', value: formatNum(report.summary.slow_queries), icon: 'M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z', cls: report.summary.slow_queries > 10 ? 'text-danger' : report.summary.slow_queries > 3 ? 'text-warning' : 'text-accent-400' },
+                { show: report.summary.slow_queries != null && report.log_type === 'postgres' && report.summary.slow_queries > 0, label: 'Slow Queries (≥' + (report.slow_threshold || 1) + 's)', value: formatNum(report.summary.slow_queries), icon: 'M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z', cls: report.summary.slow_queries > 10 ? 'text-danger' : report.summary.slow_queries > 3 ? 'text-warning' : 'text-accent-400' },
                 { show: report.summary.read_queries != null && report.log_type === 'postgres', label: 'Read Queries', value: formatNum(report.summary.read_queries), icon: 'M4 6h16M4 10h16M4 14h16M4 18h16' },
                 { show: report.summary.write_queries != null && report.log_type === 'postgres', label: 'Write Queries', value: formatNum(report.summary.write_queries), icon: 'M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z' },
                 { show: report.summary.tx_ops != null && report.log_type === 'postgres', label: 'Transactions', value: formatNum(report.summary.tx_ops), icon: 'M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15' },
                 { show: report.summary.errors != null && report.log_type === 'postgres' && report.summary.errors > 0, label: 'Errors', value: formatNum(report.summary.errors), icon: 'M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z', cls: report.summary.errors > 5 ? 'text-danger' : 'text-warning' },
-                { show: report.summary.warnings != null && report.log_type === 'postgres' && report.summary.warnings > 0, label: 'Warnings', value: formatNum(report.summary.warnings), icon: 'M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z', cls: 'text-warning' },
+                { show: report.summary.warning_count != null && report.log_type === 'postgres' && report.summary.warning_count > 0, label: 'Warnings', value: formatNum(report.summary.warning_count), icon: 'M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z', cls: 'text-warning' },
                 { show: report.summary.unique_tables != null && report.log_type === 'postgres', label: 'Unique Tables', value: formatNum(report.summary.unique_tables), icon: 'M3 10h18M3 14h18m-9-4v8m-7 0h14a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z' },
                 { show: report.summary.checkpoints != null && report.log_type === 'postgres' && report.summary.checkpoints > 0, label: 'Checkpoints', value: formatNum(report.summary.checkpoints), icon: 'M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15' },
                 { show: report.summary.lock_events != null && report.log_type === 'postgres' && report.summary.lock_events > 0, label: 'Lock Events', value: formatNum(report.summary.lock_events), icon: 'M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z', cls: 'text-danger' },
@@ -2295,6 +2330,13 @@ function renderBatchCharts(reports) {
                 { show: report.summary.kernel_trace_blocks != null && report.summary.kernel_trace_blocks > 0, label: 'Kernel Trace Blocks', value: formatNum(report.summary.kernel_trace_blocks), icon: 'M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2', cls: 'text-gray-400' },
                 { show: report.summary.error_count != null && report.summary.error_count > 0, label: 'Errors', value: formatNum(report.summary.error_count), icon: 'M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z', cls: 'text-danger' },
                 { show: report.summary.warn_count != null && report.summary.warn_count > 0, label: 'Warnings', value: formatNum(report.summary.warn_count), icon: 'M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z', cls: 'text-warning' },
+                { show: report.summary.fatal_count > 0, label: 'Fatal / Critical', value: formatNum(report.summary.fatal_count), icon: 'M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z', cls: 'text-danger' },
+                { show: report.summary.upstream_errors > 0, label: 'Upstream Errors', value: formatNum(report.summary.upstream_errors), icon: 'M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z', cls: 'text-danger' },
+                { show: report.summary.deadlocks > 0, label: 'Deadlocks', value: formatNum(report.summary.deadlocks), icon: 'M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z', cls: 'text-danger' },
+                { show: report.summary.connection_limit_errors > 0, label: 'Connection Limit Hits', value: formatNum(report.summary.connection_limit_errors), icon: 'M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z', cls: 'text-danger' },
+                { show: report.summary.http_5xx > 0, label: 'HTTP 5xx', value: formatNum(report.summary.http_5xx), icon: 'M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z', cls: 'text-danger' },
+                { show: report.summary.http_4xx > 0, label: 'HTTP 4xx', value: formatNum(report.summary.http_4xx), icon: 'M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z', cls: 'text-warning' },
+                { show: report.summary.successful_logins > 0, label: 'Successful Logins', value: formatNum(report.summary.successful_logins), icon: 'M5 13l4 4L19 7', cls: 'text-success' },
                 { show: report.summary.auth_failures != null && report.summary.auth_failures > 0, label: 'Auth Failures', value: formatNum(report.summary.auth_failures), icon: 'M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z', cls: 'text-danger' },
                 { show: report.summary.unique_source_ips != null && report.summary.unique_source_ips > 0, label: 'Source IPs', value: formatNum(report.summary.unique_source_ips), icon: 'M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.657 0 3-4.03 3-9s-1.343-9-3-9m0 18c-1.657 0-3-4.03-3-9s1.343-9 3-9m-9 9a9 9 0 019-9' },
                 { show: report.summary.unique_ips != null, label: 'Unique IPs', value: formatNum(report.summary.unique_ips), icon: 'M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.657 0 3-4.03 3-9s-1.343-9-3-9m0 18c-1.657 0-3-4.03-3-9s1.343-9 3-9m-9 9a9 9 0 019-9' },
@@ -2356,13 +2398,14 @@ function renderBatchCharts(reports) {
                   <thead><tr class="border-b border-dark-600">
                     <th class="px-5 py-2.5 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">#</th>
                     <th class="px-5 py-2.5 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Hour</th>
-                    <th class="px-5 py-2.5 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Requests</th>
+                    <th class="px-5 py-2.5 text-left text-xs font-medium text-gray-500 uppercase tracking-wider" x-text="report.tables.peak_hours[0].client_errors !== undefined ? 'Requests' : 'Entries'"></th>
                     <th class="px-5 py-2.5 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Success</th>
                     <th class="px-5 py-2.5 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Failures</th>
+                    <th x-show="report.tables.peak_hours[0].warnings !== undefined" class="px-5 py-2.5 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Warnings</th>
                     <th class="px-5 py-2.5 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Error Rate</th>
-                    <th class="px-5 py-2.5 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">4xx / 5xx</th>
-                    <th class="px-5 py-2.5 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status Codes</th>
-                    <th class="px-5 py-2.5 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Avg / P95 RT</th>
+                    <th x-show="report.tables.peak_hours[0].client_errors !== undefined" class="px-5 py-2.5 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">4xx / 5xx</th>
+                    <th x-show="report.tables.peak_hours[0].status_codes !== undefined" class="px-5 py-2.5 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status Codes</th>
+                    <th x-show="report.tables.peak_hours[0].avg_rt !== undefined" class="px-5 py-2.5 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Avg / P95 RT</th>
                   </tr></thead>
                   <tbody>
                     <template x-for="(row, pi) in report.tables.peak_hours" :key="row.hour">
@@ -2372,13 +2415,51 @@ function renderBatchCharts(reports) {
                         <td class="px-5 py-2.5 text-gray-300" x-text="formatNum(row.requests)"></td>
                         <td class="px-5 py-2.5 text-success" x-text="formatNum(row.success)"></td>
                         <td class="px-5 py-2.5" :class="row.failures > 0 ? 'text-danger' : 'text-gray-400'" x-text="formatNum(row.failures)"></td>
+                        <td x-show="row.warnings !== undefined" class="px-5 py-2.5" :class="row.warnings > 0 ? 'text-warning' : 'text-gray-400'" x-text="formatNum(row.warnings)"></td>
                         <td class="px-5 py-2.5" :class="row.error_rate > 5 ? 'text-danger' : row.error_rate > 0 ? 'text-warning' : 'text-gray-400'" x-text="row.error_rate + '%'"></td>
-                        <td class="px-5 py-2.5 text-gray-400" x-text="formatNum(row.client_errors) + ' / ' + formatNum(row.server_errors)"></td>
-                        <td class="px-5 py-2.5 text-gray-400 text-xs" x-text="Object.entries(row.status_codes || {}).map(([k,v]) => k+':'+v).join(' - ')"></td>
-                        <td class="px-5 py-2.5 text-gray-400 whitespace-nowrap" x-text="row.avg_rt != null ? row.avg_rt + 's / ' + row.p95_rt + 's' : '—'"></td>
+                        <td x-show="row.client_errors !== undefined" class="px-5 py-2.5 text-gray-400" x-text="formatNum(row.client_errors) + ' / ' + formatNum(row.server_errors)"></td>
+                        <td x-show="row.status_codes !== undefined" class="px-5 py-2.5 text-gray-400 text-xs" x-text="Object.entries(row.status_codes || {}).map(([k,v]) => k+':'+v).join(' - ')"></td>
+                        <td x-show="row.avg_rt !== undefined" class="px-5 py-2.5 text-gray-400 whitespace-nowrap" x-text="row.avg_rt != null ? row.avg_rt + 's / ' + row.p95_rt + 's' : '—'"></td>
                       </tr>
                     </template>
                   </tbody>
+                </table>
+              </div>
+            </div>
+          </template>
+
+          <template x-for="bt in breakdownTables(report)" :key="bt.key">
+            <div class="bg-dark-800 border border-dark-600 rounded-xl overflow-hidden">
+              <div class="px-5 py-3 border-b border-dark-600 flex items-center justify-between">
+                <h4 class="text-sm font-medium text-gray-300" x-text="bt.title"></h4>
+                <span class="text-xs text-gray-500" x-text="bt.rows.length.toLocaleString() + ' rows'"></span>
+              </div>
+              <div class="overflow-x-auto table-scroll">
+                <table class="w-full text-sm">
+                  <thead><tr class="border-b border-dark-600">
+                    <template x-for="c in bt.cols" :key="c.key">
+                      <th class="px-5 py-2.5 text-left text-xs font-medium text-gray-500 uppercase tracking-wider whitespace-nowrap" x-text="c.label"></th>
+                    </template>
+                  </tr></thead>
+                  <tbody>
+                    <template x-for="(row, ri) in bt.rows.slice(0, rowLimit('bt_' + bt.key))" :key="ri">
+                      <tr class="border-b border-dark-700/50 hover:bg-dark-700/30">
+                        <template x-for="(c, ci) in bt.cols" :key="c.key">
+                          <td class="px-5 py-2.5 text-xs"
+                              :class="ci === 0 ? 'text-accent-400 font-mono max-w-xs truncate clickable' : (c.key === 'error_rate' || c.key === 'pct') ? (row[c.key] > 20 ? 'text-danger' : row[c.key] > 2 ? 'text-warning' : 'text-gray-300') : (c.key === 'errors' || c.key === 'error_count' || c.key === 'server_errors') && row[c.key] > 0 ? 'text-danger' : 'text-gray-300'"
+                              :title="cellText(row[c.key])"
+                              @click="ci === 0 && (searchQuery = String(row[c.key]).replace(/^[A-Z]+ /, ''))"
+                              x-text="cellText(row[c.key]) + ((c.key === 'error_rate' || c.key === 'pct') && row[c.key] != null ? '%' : '')"></td>
+                        </template>
+                      </tr>
+                    </template>
+                  </tbody>
+                  <template x-if="bt.rows.length > rowLimit('bt_' + bt.key)">
+                    <tfoot><tr><td :colspan="bt.cols.length" class="text-center py-2">
+                      <button @click="showMoreRows('bt_' + bt.key)" class="px-3 py-1 text-xs rounded bg-dark-700 border border-dark-600 text-gray-400 hover:text-accent-400 hover:border-accent-500/30 transition">Show more</button>
+                      <button @click="showAllRows('bt_' + bt.key)" class="px-3 py-1 text-xs rounded bg-dark-700 border border-dark-600 text-gray-400 hover:text-accent-400 hover:border-accent-500/30 transition ml-2"><span x-text="'Show all (' + bt.rows.length + ')'"></span></button>
+                    </td></tr></tfoot>
+                  </template>
                 </table>
               </div>
             </div>

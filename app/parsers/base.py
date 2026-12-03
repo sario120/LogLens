@@ -1,6 +1,7 @@
 import time
 from abc import ABC, abstractmethod
 
+import app.config as _cfg
 from app.config import MAX_STORED_ENTRIES
 
 MONTH_MAP = {
@@ -13,7 +14,11 @@ class BaseParser(ABC):
     name: str = "base"
     description: str = ""
 
-    def __init__(self):
+    def __init__(self, slow_threshold: float | None = None, critical_threshold: float | None = None):
+        # Per-analysis thresholds (seconds). Read from config at construction time, not import time,
+        # so per-upload overrides and env changes are honoured.
+        self.slow_threshold = float(slow_threshold) if slow_threshold is not None else _cfg.SLOW_THRESHOLD
+        self.critical_threshold = float(critical_threshold) if critical_threshold is not None else _cfg.CRITICAL_THRESHOLD
         self.entries = []
         self.errors = 0
         self.start_time = None
@@ -38,11 +43,15 @@ class BaseParser(ABC):
             line = line.strip()
             if not line:
                 continue
+            if line[0] == "#" and self._directive(line):
+                continue
             entry = self._parse_line(line)
             if entry:
                 self.entries.append(entry)
                 self._line_numbers.append(i)
                 parsed += 1
+            elif self.entries and self._continue_entry(self.entries[-1], line):
+                pass
             else:
                 self.errors += 1
 
@@ -73,12 +82,16 @@ class BaseParser(ABC):
                 line = line.strip()
                 if not line:
                     continue
+                if line[0] == "#" and self._directive(line):
+                    continue
                 entry = self._parse_line(line)
                 if entry:
                     if len(self.entries) < MAX_STORED_ENTRIES:
                         self.entries.append(entry)
                         self._line_numbers.append(i)
                     parsed += 1
+                elif self.entries and self._continue_entry(self.entries[-1], line):
+                    pass
                 else:
                     self.errors += 1
 
@@ -99,6 +112,15 @@ class BaseParser(ABC):
     @abstractmethod
     def _parse_line(self, line: str) -> dict | None:
         pass
+
+    def _directive(self, line: str) -> bool:
+        """Header/comment lines such as W3C '#Fields:'. Return True if handled (not a parse error)."""
+        return False
+
+    def _continue_entry(self, last: dict, line: str) -> bool:
+        """Attach a line that is not a new entry (e.g. a stack-trace frame) to the previous entry.
+        Return True if consumed. Default: no multi-line support."""
+        return False
 
     @abstractmethod
     def _build_report(self, total: int, parsed: int) -> dict:

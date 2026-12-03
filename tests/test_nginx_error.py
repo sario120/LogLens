@@ -77,7 +77,9 @@ def test_parse_full_report():
     report = parser.parse(raw)
     assert report["log_type"] == "nginx_error"
     assert report["parsed"] == 3
-    assert report["summary"]["total_errors"] == 3
+    assert report["summary"]["total_entries"] == 3
+    # warn lines are not errors
+    assert report["summary"]["total_errors"] == 2
     assert report["summary"]["crit_count"] == 1
     assert report["summary"]["error_count"] == 1
     assert report["summary"]["warn_count"] == 1
@@ -137,3 +139,33 @@ def test_error_report_charts():
     report = parser.parse(NGINX_ERROR)
     assert "top_clients" in report["charts"]
     assert "top_messages" in report["charts"]
+
+
+APACHE24 = '[Wed Oct 11 14:32:52.123456 2025] [proxy:error] [pid 1234:tid 5678] [client 10.1.1.1:5678] AH00957: HTTP: attempt to connect to 127.0.0.1:8080 (*) failed'
+APACHE22 = '[Wed Oct 11 14:32:52 2025] [error] [client 10.1.1.2] File does not exist: /var/www/favicon.ico'
+PHPFPM = '[03-Dec-2025 00:00:00] WARNING: [pool www] server reached pm.max_children setting (5), consider raising it'
+
+
+def test_apache_and_php_fpm_formats():
+    p = NginxErrorParser()
+    a = p._parse_line(APACHE24)
+    assert a["server_type"] == "apache" and a["level"] == "error" and a["client"] == "10.1.1.1"
+    assert a["category"] == "upstream_refused" and a["timestamp"] == "2025-10-11T14:32:52"
+    b = p._parse_line(APACHE22)
+    assert b["client"] == "10.1.1.2" and b["category"] == "not_found"
+    c = p._parse_line(PHPFPM)
+    assert c["server_type"] == "php-fpm" and c["level"] == "warn"
+
+
+def test_upstream_findings():
+    lines = [
+        f'2025/07/18 14:30:0{i} [error] 1#0: *{i} upstream timed out (110: Connection timed out) while reading response header '
+        f'from upstream, client: 1.1.1.{i}, server: x, request: "GET /api/users/{i} HTTP/1.1", upstream: "http://10.0.0.2:8000/api/users/{i}", host: "x"'
+        for i in range(5)
+    ]
+    r = NginxErrorParser().parse("\n".join(lines))
+    titles = [f["title"] for f in r["findings"]]
+    assert any("Upstream timeouts" in t for t in titles)
+    assert any("http://10.0.0.2:8000" in t for t in titles)
+    assert any("GET /api/users/{id}" in t for t in titles)
+    assert r["summary"]["upstream_errors"] == 5

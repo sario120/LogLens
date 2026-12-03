@@ -1,7 +1,15 @@
 import re
-from collections import Counter
+from collections import Counter, defaultdict
+from app.analyzers import common_findings as cf
 from app.parsers.base import BaseParser
-from app.config import MAX_STORED_ENTRIES
+
+PRI_PREFIX = re.compile(r'^<\d{1,3}>')
+
+# RFC 5424: "<PRI>1 2025-07-18T14:30:00.123Z host app procid msgid [sd] msg"
+RFC5424_PATTERN = re.compile(
+    r'^(?:<\d{1,3}>)?1\s+(?P<timestamp>\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)'
+    r'\s+(?P<hostname>\S+)\s+(?P<process>\S+)\s+(?P<pid>\S+)\s+\S+\s+(?:-|(?:\[[^\]]*\])+)\s*(?P<message>.*)$'
+)
 
 BSD_PATTERN = re.compile(
     r'(?P<timestamp>\w{3}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2})'
@@ -11,25 +19,50 @@ BSD_PATTERN = re.compile(
 )
 
 RSYSLOG_PATTERN = re.compile(
-    r'(?P<timestamp>\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:[+-]\d{2}:\d{2})?)'
+    r'(?P<timestamp>\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)'
     r'\s+(?P<hostname>\S+)'
     r'\s+(?P<process>\S+?)(?:\[(?P<pid>\d+)\])?:'
     r'\s+(?P<message>.+)'
 )
 
 AUTH_FAIL_PATTERNS = [
-    re.compile(r'Failed password', re.I),
+    re.compile(r'Failed (?:password|publickey|keyboard-interactive|none)', re.I),
     re.compile(r'authentication failure', re.I),
     re.compile(r'invalid user', re.I),
+    re.compile(r'Disconnected from authenticating user', re.I),
     re.compile(r'connection closed.*preauth', re.I),
-    re.compile(r'not valid', re.I),
-    re.compile(r'refused', re.I),
-    re.compile(r'failed', re.I),
-    re.compile(r'unauthorized', re.I),
+    re.compile(r'maximum authentication attempts exceeded', re.I),
+    re.compile(r'NOT in sudoers', re.I),
+    re.compile(r'incorrect password attempts', re.I),
+    re.compile(r'FAILED (?:LOGIN|su for)', re.I),
+    re.compile(r'Did not receive identification string', re.I),
 ]
+# Generic words count as auth failures only when the process is an auth component;
+# "systemd: Failed to start" or "nginx: connection refused" are not login failures.
+AUTH_PROCESSES = re.compile(r'^(?:sshd|sudo|su|login|pam\S*|passwd|polkitd|vsftpd|proftpd|dovecot|postfix/smtpd|saslauthd|xrdp\S*|gdm\S*)$', re.I)
+AUTH_FAIL_GENERIC = re.compile(r'\b(?:failed|failure|refused|not allowed|not valid|unauthorized|denied)\b', re.I)
+AUTH_SUCCESS = re.compile(r'\bAccepted (?P<method>password|publickey|keyboard-interactive\S*|gssapi\S*) for (?P<user>\S+) from (?P<ip>\S+)', re.I)
 
-IP_EXTRACT = re.compile(r'(?:(?:from|for|client)\s+)(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})')
-USER_EXTRACT = re.compile(r'(?:user|from)\s+(\S+)')
+IP_EXTRACT = re.compile(r'(?:\b(?:from|for|client|rhost=|SRC=)\s*)(\d{1,3}(?:\.\d{1,3}){3}|[0-9a-f]*:[0-9a-f:]+)', re.I)
+USER_PATTERNS = [
+    re.compile(r'\bfor (?:invalid user |illegal user )?(?P<u>[^\s]+) from\b', re.I),
+    re.compile(r'\b(?:Invalid|illegal) user (?P<u>\S+)', re.I),
+    re.compile(r'\b(?:authenticating|invalid) user (?P<u>\S+) \d', re.I),
+    re.compile(r'\buser[= ](?P<u>[A-Za-z0-9_.@-]+)', re.I),
+    re.compile(r'^\s*(?P<u>[a-z_][\w.-]*) : (?:\d+ incorrect|user NOT in sudoers|TTY=)', re.I),
+    re.compile(r'\bsession (?:opened|closed) for user (?P<u>[^\s(]+)', re.I),
+]
+_IP_LIKE = re.compile(r'^\d{1,3}(?:\.\d{1,3}){3}$')
+
+
+def _extract_user(message: str) -> str | None:
+    for rx in USER_PATTERNS:
+        m = rx.search(message)
+        if m:
+            u = m.group("u").strip("'\"")
+            if u and not _IP_LIKE.match(u) and u not in ("unknown", "-"):
+                return u
+    return None
 
 SEVERITY_MAP = {
     "auth": "critical", "sshd": "high", "sudo": "high",
@@ -84,7 +117,8 @@ ANOMALY_PATTERNS = [
     ("kernel_bug", re.compile(r'\bBUG:', re.I), "Kernel BUG triggered"),
     ("kernel_oops", re.compile(r'\bRIP:\s', re.I), "Kernel RIP (possible oops)"),
 
-    ("service_failure", re.compile(r'systemd\[1\].*\bFailed\b', re.I), "systemd service failure"),
+    ("service_failure", re.compile(r'(?:Failed to start|Failed with result|status=[1-9]\d*/FAILURE|Main process exited, code=(?:exited, status=[1-9]|killed|dumped))', re.I), "systemd service failure"),
+    ("service_crash_loop", re.compile(r'(?:Start request repeated too quickly|Scheduled restart job)', re.I), "Service restart loop"),
     ("service_failure", re.compile(r'exited with status [1-9]', re.I), "Process exited with error status"),
     ("service_crash_loop", re.compile(r'systemd\[1\].*Deactivated successfully', re.I), "Service deactivated (watch for restart loop)"),
 
@@ -120,18 +154,34 @@ ANOMALY_PATTERNS = [
 
     ("filesystem", re.compile(r'I/O error', re.I), "Disk I/O error"),
     ("filesystem", re.compile(r'ext4.*error', re.I), "ext4 filesystem error"),
+    ("filesystem", re.compile(r'No space left on device', re.I), "Disk full"),
+    ("security", re.compile(r'segfault at', re.I), "Process segfault"),
     ("filesystem", re.compile(r'xfs.*error', re.I), "XFS filesystem error"),
 ]
 
 
+ERROR_SIGNALS = re.compile(
+    r'(?:Failed to start|Failed with result|status=[1-9]\d*/\w+|code=(?:killed|dumped)|'
+    r'segfault at|core dumped|I/O error|-fs error|Out of memory|Killed process|oom-kill|'
+    r'Hardware Error|Machine check|Buffer I/O error|blk_update_request: I/O error|'
+    r'start request repeated too quickly|Start request repeated too quickly)', re.I)
+WARN_SIGNALS = re.compile(r'(?:Scheduled restart job|Stopped .* due to|degraded|throttl|temperature above threshold)', re.I)
+NEGATED_ERROR = re.compile(r'\b(?:no|0|zero|without)\s+(?:errors?|failures?)\b|\berrors?[=:]\s*0\b', re.I)
+
+
 def _detect_severity(message: str) -> str:
+    if ERROR_SIGNALS.search(message):
+        return "ERROR"
+    message = NEGATED_ERROR.sub(" ", message)
     for pat, level in SEVERITY_KEYWORDS:
         if pat.search(message):
             return level
     m = LEVEL_MSG_EXTRACT.search(message)
     if m:
         raw = m.group(1).upper()
-        return raw.replace("ERR", "ERROR")
+        return {"ERR": "ERROR", "CRIT": "FATAL", "PANIC": "FATAL", "WARNING": "WARN"}.get(raw, raw)
+    if WARN_SIGNALS.search(message):
+        return "WARN"
     return "INFO"
 
 
@@ -173,8 +223,8 @@ class SyslogParser(BaseParser):
     name = "syslog"
     description = "Linux syslog, /var/log/auth.log, messages, secure (BSD + rsyslog formats)"
 
-    def __init__(self):
-        super().__init__()
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
         self._in_kernel_trace = False
         self._trace_start_idx = -1
         self._trace_line_count = 0
@@ -190,15 +240,23 @@ class SyslogParser(BaseParser):
                 self._in_kernel_trace = False
                 self._trace_line_count = 0
 
-        m = RSYSLOG_PATTERN.match(line) or BSD_PATTERN.match(line)
+        m = RFC5424_PATTERN.match(line)
+        if not m:
+            line = PRI_PREFIX.sub("", line)
+            m = RSYSLOG_PATTERN.match(line) or BSD_PATTERN.match(line)
         if not m:
             return None
         d = m.groupdict()
+        if d.get("pid") in ("-", None) or not str(d.get("pid")).isdigit():
+            d["pid"] = None
         message = d["message"]
         process = d["process"]
-        is_auth_fail = any(p.search(message) for p in AUTH_FAIL_PATTERNS)
+        is_auth_proc = bool(AUTH_PROCESSES.match(process))
+        is_auth_fail = any(p.search(message) for p in AUTH_FAIL_PATTERNS) or (
+            is_auth_proc and bool(AUTH_FAIL_GENERIC.search(message)) and not AUTH_SUCCESS.search(message))
+        ok = AUTH_SUCCESS.search(message)
         ip_match = IP_EXTRACT.search(message)
-        user_match = USER_EXTRACT.search(message)
+        user = _extract_user(message) if (is_auth_proc or is_auth_fail) else None
         severity = _detect_severity(message)
         if is_auth_fail and severity == "INFO":
             severity = "WARN"
@@ -224,7 +282,8 @@ class SyslogParser(BaseParser):
             "category": category,
             "is_auth_failure": is_auth_fail,
             "source_ip": ip_match.group(1) if ip_match else None,
-            "user": user_match.group(1) if user_match else None,
+            "user": user,
+            "auth_success": bool(ok),
             "trace_line_count": 1 if is_kernel_trace else 0,
             "anomaly_type": anomaly_type,
             "anomaly_detail": anomaly_detail,
@@ -261,15 +320,74 @@ class SyslogParser(BaseParser):
             return True
         return False
 
+    def _findings(self, entries, hourly, error_fps, auth_failures, ip_counter, anomaly_counter):
+        is_fail = lambda e: e["severity"] in ("ERROR", "FATAL")
+        failures = sum(1 for e in entries if is_fail(e))
+        warns = sum(1 for e in entries if e["severity"] == "WARN")
+        out = cf.base_findings(len(entries), failures, warns, hourly, error_fps)
+
+        def add(sev, cat, title, detail):
+            out.append({"severity": sev, "category": cat, "title": title, "detail": detail})
+
+        # Brute force: many failures from one source
+        fail_ips = Counter(e["source_ip"] for e in auth_failures if e.get("source_ip"))
+        brute = [(ip, c) for ip, c in fail_ips.most_common() if c >= 10]
+        if brute:
+            add("critical", "security", f"Possible brute force from {len(brute)} source IP(s)",
+                "Top: " + ", ".join(f"{ip} ({c:,} failures)" for ip, c in brute[:5]) + ". Consider fail2ban / blocking.")
+        if auth_failures:
+            users = Counter(e["user"] for e in auth_failures if e.get("user"))
+            top = ", ".join(f"{u} ({c:,})" for u, c in users.most_common(5))
+            add("warning" if len(auth_failures) >= 20 else "info", "security",
+                f"{len(auth_failures):,} failed logins from {len(fail_ips):,} source IP(s)",
+                f"Targeted accounts: {top or 'unknown'}.")
+            if users.get("root"):
+                add("warning", "security", f"{users['root']:,} login attempts against root",
+                    "Set PermitRootLogin no / prohibit-password in sshd_config.")
+        # Successful login from an address that had failures first
+        failed_from = set(fail_ips)
+        hits = [e for e in entries if e.get("auth_success") and e.get("source_ip") in failed_from]
+        if hits:
+            e = hits[0]
+            add("critical", "security", f"{len(hits):,} successful login(s) from IPs that had failed attempts",
+                f"e.g. user {e.get('user') or '?'} from {e['source_ip']} at {e['timestamp']}. Verify these are legitimate.")
+        # Service failures per unit
+        units = Counter()
+        for e in entries:
+            if e.get("anomaly_type") == "service_failure":
+                m = re.search(r'([\w@.-]+\.(?:service|socket|timer|mount))', e["message"])
+                units[m.group(1) if m else e["process"]] += 1
+        for u, c in units.most_common(5):
+            add("critical" if c >= 5 else "warning", "services", f"{u} failed {c:,} times",
+                "Check `systemctl status " + u + "` and `journalctl -u " + u + "`.")
+        labels = {"oom": ("critical", "Out-of-memory kills"), "filesystem": ("critical", "Filesystem / disk errors"),
+                  "kernel_bug": ("critical", "Kernel BUG"), "kernel_oops": ("critical", "Kernel oops"),
+                  "hardware": ("warning", "Hardware events"), "service_crash_loop": ("warning", "Service restart loop"),
+                  "display_server": ("info", "Display server issues"), "network_issue": ("warning", "Network timeouts / refusals")}
+        for t, (sev, label) in labels.items():
+            if anomaly_counter.get(t):
+                sample = next(e for e in entries if e.get("anomaly_type") == t)
+                add(sev, "system", f"{label}: {anomaly_counter[t]:,}", "e.g. " + sample["message"][:140])
+        crit = sum(1 for e in entries if e["severity"] == "FATAL") + anomaly_counter.get("oom", 0) + anomaly_counter.get("kernel_bug", 0)
+        extra = []
+        if brute:
+            extra.append(f"brute force from {len(brute)} IP(s)")
+        if units:
+            extra.append(f"{sum(units.values())} service failures")
+        if hits:
+            extra.append("login after failed attempts")
+        return out, cf.health(failures, len(entries), crit, extra)
+
     def _build_report(self, total: int, parsed: int) -> dict:
         entries = self.entries
+        idx = {id(e): i for i, e in enumerate(entries)}
         process_counter = Counter(e["process"] for e in entries)
         severity_counter = Counter(e["severity"] for e in entries)
         category_counter = Counter(e["category"] for e in entries)
         hostname_counter = Counter(e["hostname"] for e in entries if e.get("hostname"))
         auth_failures = [e for e in entries if e["is_auth_failure"]]
         ip_counter = Counter(e["source_ip"] for e in entries if e.get("source_ip"))
-        user_counter = Counter(e["user"] for e in entries if e.get("user"))
+        user_counter = Counter(e["user"] for e in auth_failures if e.get("user"))
 
         hourly = Counter()
         hourly_severity: dict[str, Counter] = {}
@@ -310,12 +428,19 @@ class SyslogParser(BaseParser):
                     "detail": e.get("anomaly_detail", ""),
                     "sample_message": e["message"][:200],
                     "count": 0,
-                    "_entry_idx": entries.index(e),
+                    "_entry_idx": idx[id(e)],
                 }
             anomaly_samples[atype]["count"] += 1
 
+        hourly_rows = cf.hourly_status(entries, self._hour_key, lambda e: e["severity"] in ("ERROR", "FATAL"),
+                                       lambda e: e["severity"] == "WARN" or e["is_auth_failure"])
+        err_fps = Counter(cf.fingerprint(e["message"]) for e in entries if e["severity"] in ("ERROR", "FATAL"))
+        findings, (health, reasons) = self._findings(entries, hourly_rows, err_fps, auth_failures, ip_counter, anomaly_counter)
+        error_count = severity_counter.get("ERROR", 0) + severity_counter.get("FATAL", 0)
+
         return {
             "log_type": "syslog",
+            "findings": cf.finalize(findings),
             "log_type_label": "Syslog / Auth Log",
             "total_lines": total,
             "parsed": parsed,
@@ -334,7 +459,12 @@ class SyslogParser(BaseParser):
                 "kernel_warnings": sum(1 for e in entries if e["category"] == "kernel" and e["severity"] == "WARN"),
                 "kernel_trace_blocks": len(trace_entries),
                 "kernel_trace_lines": total_trace_lines,
-                "error_count": severity_counter.get("ERROR", 0) + severity_counter.get("FATAL", 0),
+                "error_count": error_count,
+                "success_count": parsed - error_count,
+                "error_rate": cf.pct(error_count, parsed),
+                "successful_logins": sum(1 for e in entries if e.get("auth_success")),
+                "health": health,
+                "warnings": reasons,
                 "warn_count": severity_counter.get("WARN", 0),
                 "debug_count": severity_counter.get("DEBUG", 0),
                 "unique_hostnames": len(hostname_counter),
@@ -384,7 +514,7 @@ class SyslogParser(BaseParser):
                 ],
                 "auth_failures_detail": [
                     {"timestamp": e["timestamp"], "source_ip": e.get("source_ip", "-"),
-                     "user": e.get("user", "-"), "message": e["message"][:150], "_entry_idx": self.entries.index(e)}
+                     "user": e.get("user", "-"), "message": e["message"][:150], "_entry_idx": idx[id(e)]}
                     for e in auth_failures
                 ],
                 "top_source_ips": [
@@ -393,11 +523,13 @@ class SyslogParser(BaseParser):
                 ],
                 "error_samples": [
                     {"timestamp": e["timestamp"], "level": e["severity"],
-                     "message": e["message"][:200], "_entry_idx": self.entries.index(e)}
+                     "message": e["message"][:200], "_entry_idx": idx[id(e)]}
                     for e in entries
                     if e["severity"] in ("ERROR", "FATAL")
                 ][:500],
                 "anomaly_samples": list(anomaly_samples.values()),
+                "hourly_status": hourly_rows,
+                "peak_hours": cf.peak_hours(hourly_rows),
                 "anomaly_fingerprints": [
                     {"fingerprint": fp[:120] + ("..." if len(fp) > 120 else ""), "count": c}
                     for fp, c in anomaly_fingerprints.most_common(50)
