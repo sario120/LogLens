@@ -166,3 +166,99 @@ def test_top_targeted_users():
     parser = SyslogParser()
     report = parser.parse(BSD_LOG)
     assert len(report["charts"]["top_targeted_users"]) >= 1
+
+
+H = "2026-11-29T08:56:36.0977{:02d}+05:00 host kernel: "
+KERNEL_WARN_BLOCK = "\n".join(H.format(i) + m for i, m in enumerate([
+    "------------[ cut here ]------------",
+    "i915 0000:00:02.0: [drm] drm_WARN_ON(tc->mode == TC_PORT_LEGACY)",
+    "WARNING: drivers/gpu/drm/i915/display/intel_tc.c:704 at icl_tc_phy_connect+0x19e/0x1d0 [i915], CPU#0: (udev-worker)/518",
+    "Modules linked in: bnep snd_hda_intel snd_sof_pci_intel_tgl",
+    " processor_thermal_wt_hint uvc platform_temperature_control kvm",
+    "CPU: 0 UID: 0 PID: 518 Comm: (udev-worker) Not tainted 7.0.0-44-generic #44~24.04.1-Ubuntu PREEMPT(lazy)",
+    "Hardware name: Micro-Star International Co., Ltd. Modern 15 A11MU/MS-1552, BIOS E1552IMS.B07 10/13/2021",
+    "RIP: 0010:icl_tc_phy_connect+0x1a8/0x1d0 [i915]",
+    "Code: 85 ff 74 04 48 8b 7f 08",
+    "RSP: 0018:ffffd252832bf248 EFLAGS: 00010246",
+    "RAX: ffffffffc1744e4d RBX: ffff8d3082b41000 RCX: ffffffffc1723d58",
+    "PKRU: 55555554",
+    "Call Trace:",
+    " <TASK>",
+    " tc_phy_connect+0x77/0x150 [i915]",
+    " ? __pfx_intel_ddi_init+0x10/0x10 [i915]",
+    " </TASK>",
+    "---[ end trace 0000000000000000 ]---",
+    "usb 3-1: new high-speed USB device number 5 using xhci_hcd",
+]))
+
+
+def test_kernel_warn_block_is_one_entry():
+    r = SyslogParser().parse(KERNEL_WARN_BLOCK)
+    assert r["parse_errors"] == 0
+    assert r["parsed"] == 2  # the WARN block + the usb line after it
+    head = r["_entries"][0]
+    assert head["message"].startswith("WARNING: drivers/gpu/drm/i915")
+    assert head["anomaly_type"] == "kernel_warning"
+    assert head["trace_line_count"] == 18
+    assert any("drm_WARN_ON" in c for c in head["context"])
+    assert r["_entries"][1]["message"].startswith("usb 3-1")
+    titles = [f["title"] for f in r["findings"]]
+    assert any(t.startswith("Kernel warnings") for t in titles)
+    assert not any("oops" in t.lower() or "Hardware" in t for t in titles)
+
+
+def test_kernel_lines_after_unterminated_trace_are_entries():
+    raw = KERNEL_WARN_BLOCK.replace(H.format(17) + "---[ end trace 0000000000000000 ]---\n", "")
+    r = SyslogParser().parse(raw)
+    assert r["parse_errors"] == 0
+    assert r["_entries"][-1]["message"].startswith("usb 3-1")
+
+
+def test_false_positives_removed():
+    lines = [
+        "2026-11-29T09:00:00.000000+05:00 host gnome-shell[1]: libinput error: event5 Touchpad: kernel bug: Touch jump detected and discarded.",
+        "2026-11-29T09:00:01.000000+05:00 host kernel: i915 0000:00:02.0: [drm] Registered 4 planes with drm panic",
+        "2026-11-29T09:00:02.000000+05:00 host gdm3: Gdm: on_display_added: assertion 'GDM_IS_REMOTE_DISPLAY (display)' failed",
+        "2026-11-29T09:00:03.000000+05:00 host lynis[3]: - Logging failed login attempts [ ENABLED ]",
+        "2026-11-29T09:00:04.000000+05:00 host lynis[3]: - thermald.service: [ UNSAFE ]",
+        "2026-11-29T09:00:05.000000+05:00 host systemd[1]: modprobe@configfs.service: Deactivated successfully.",
+        "2026-11-29T09:00:06.000000+05:00 host gnome-shell[1]: Errors from xkbcomp are not fatal to the X server",
+        "2026-11-29T09:00:07.000000+05:00 host lynis[3]:",
+    ]
+    r = SyslogParser().parse("\n".join(lines))
+    assert r["parse_errors"] == 0
+    e = r["_entries"]
+    assert e[0]["anomaly_type"] != "kernel_bug"
+    assert e[1]["severity"] != "FATAL"
+    assert not any(x["is_auth_failure"] for x in e)
+    assert e[4]["anomaly_type"] is None
+    assert e[5]["anomaly_type"] is None
+    assert e[6]["severity"] != "FATAL"
+
+
+def test_real_kernel_bug_and_oops_detected():
+    lines = [
+        "2026-11-29T09:00:00.000000+05:00 host kernel: BUG: unable to handle page fault for address: 0000000000001234",
+        "2026-11-29T09:00:00.100000+05:00 host kernel: Oops: 0000 [#1] PREEMPT SMP NOPTI",
+    ]
+    r = SyslogParser().parse("\n".join(lines))
+    types = [x["anomaly_type"] for x in r["_entries"]]
+    assert types[0] == "kernel_bug"
+
+
+def test_mac_address_is_not_an_ip():
+    line = "2026-11-29T09:00:00.000000+05:00 host avahi-daemon[9]: Withdrawing address record for 6c:d1:e5:f4:28:94 on wlo1."
+    r = SyslogParser().parse(line)
+    assert r["_entries"][0]["source_ip"] is None
+
+
+def test_unit_vs_program_failure_titles():
+    lines = [
+        "2026-11-29T09:00:0{}.000000+05:00 host systemd[1]: foo.service: Failed with result 'exit-code'.".format(i) for i in range(3)
+    ] + [
+        "2026-11-29T09:00:1{}.000000+05:00 host gnome-session-binary[5]: WARNING: Could not check if unit x.target is active: Process exited with status 1".format(i)
+        for i in range(3)
+    ]
+    titles = [f["title"] for f in SyslogParser().parse("\n".join(lines))["findings"]]
+    assert "foo.service failed 3 times" in titles
+    assert "gnome-session-binary reported a failure 3 times" in titles

@@ -42,12 +42,19 @@ ERROR_CATEGORIES = [
 ]
 TEMP_FILE = re.compile(r'temporary file: path ".*?", size (\d+)')
 CONN_AUTH = re.compile(r'connection authorized: user=(\S+)(?: database=(\S+))?')
+SHUTDOWN_REQ = re.compile(r'received (?:smart|fast|immediate) shutdown request')
 CKPT_TOO_FREQ = re.compile(r'checkpoints are occurring too frequently', re.I)
 
 NON_PG_LINE = re.compile(r'^(?:PostgreSQL\s|LOG:\s)')
+# `docker logs --timestamps` / `kubectl logs --timestamps` put an RFC 3339 timestamp before every line,
+# including blank lines and continuation lines of multi-line SQL.
+DOCKER_TS = re.compile(r'^(?P<ts>\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}))(?:\s+|$)')
+# "statement: SQL" (simple protocol) or "execute <name>: SQL" (extended protocol), both from log_statement
+STMT_MSG = re.compile(r'^(?:statement|execute [^:]+):\s*(?P<sql>.*)', re.S)
 
 STMT_TYPE = re.compile(
-    r'\b(SELECT|INSERT|UPDATE|DELETE|BEGIN|COMMIT|ROLLBACK|SET|CREATE|ALTER|DROP|TRUNCATE|COPY)\b',
+    r'\b(SELECT|INSERT|UPDATE|DELETE|BEGIN|COMMIT|ROLLBACK|SET|CREATE|ALTER|DROP|TRUNCATE|COPY|'
+    r'SAVEPOINT|RELEASE|DECLARE|FETCH|CLOSE|RESET)\b',
     re.I,
 )
 
@@ -137,10 +144,21 @@ class PostgresParser(BaseParser):
         self._replication_events = []
         self._normalized_queries = Counter()
 
+    @staticmethod
+    def _split_docker_ts(line: str) -> tuple[str, str]:
+        """Return (docker timestamp or "", the rest of the line)."""
+        m = DOCKER_TS.match(line)
+        if not m:
+            return "", line
+        return m.group("ts")[:26].rstrip("Z"), line[m.end():].strip()
+
     def _parse_line(self, line: str) -> dict | None:
+        docker_ts, line = self._split_docker_ts(line)
+        if not line:
+            return None  # blank line that only carried a docker timestamp; swallowed by _continue_entry
         if NON_PG_LINE.match(line):
             return {
-                "timestamp": "",
+                "timestamp": docker_ts,
                 "pid": 0,
                 "level": "INFO",
                 "event": "startup",
@@ -181,7 +199,7 @@ class PostgresParser(BaseParser):
         dm = DURATION_EXTRACT.search(message)
         if dm:
             duration_ms = float(dm.group(1))
-            stmt_match = re.search(r'statement:\s*(.+)', message)
+            stmt_match = re.search(r'(?:statement|execute [^:]+):\s*(.+)', message)
             if stmt_match:
                 raw_stmt = stmt_match.group(1).strip()
                 sm = STMT_TYPE.search(raw_stmt)
@@ -192,8 +210,8 @@ class PostgresParser(BaseParser):
                 event = "statement"
             else:
                 event = "duration"
-        elif message.startswith("statement:"):
-            raw_stmt = message[len("statement:"):].strip()
+        elif (stm := STMT_MSG.match(message)):
+            raw_stmt = stm.group("sql").strip()
             sm = STMT_TYPE.search(raw_stmt)
             stmt_type = sm.group(1).upper() if sm else "OTHER"
             table_m = TABLE_EXTRACT.search(raw_stmt)
@@ -238,6 +256,8 @@ class PostgresParser(BaseParser):
             event = "checkpoint"
         elif "database system is ready" in message:
             event = "ready"
+        elif SHUTDOWN_REQ.search(message):
+            event = "shutdown"
         elif "database system was" in message and "recovery" in message:
             event = "recovery"
         elif "listening on" in message:
@@ -277,6 +297,9 @@ class PostgresParser(BaseParser):
         }
 
     def _continue_entry(self, last: dict, line: str) -> bool:
+        had_ts, line = self._split_docker_ts(line)
+        if had_ts and not line:
+            return True  # blank line with only a docker timestamp
         m = PG_LINE.match(line)
         if m and m.group("level") in CONTINUATION_LEVELS:
             key = m.group("level").lower()
@@ -349,7 +372,7 @@ class PostgresParser(BaseParser):
                     buffers_written.append(int(bm.group(1)))
             if total_times:
                 ckpt_metrics = {
-                    "count": len(checkpoints),
+                    "count": len(total_times),
                     "total_avg": round(sum(total_times) / len(total_times), 3),
                     "total_max": round(max(total_times), 3),
                     "write_avg": round(sum(write_times) / len(write_times), 3) if write_times else 0,
@@ -519,6 +542,11 @@ class PostgresParser(BaseParser):
             add("warning" if len(temp) >= 10 else "info", "performance",
                 f"{len(temp):,} temporary files written (max {max(temp) / 1048576:,.1f} MB)",
                 "Sorts/hashes spill to disk. Consider raising work_mem for those queries.")
+        starts = event_counter.get("ready", 0)
+        if starts:
+            shutdowns = event_counter.get("shutdown", 0)
+            add("info", "availability", f"Server started {starts:,} time(s) in this log ({shutdowns:,} requested shutdown(s))",
+                "Each start drops all client connections. Expected after deploys or config changes; otherwise check what stops the container.")
         recoveries = event_counter.get("recovery", 0)
         if recoveries:
             add("critical", "availability", f"Database recovery ran {recoveries:,} time(s)", "The server was not shut down cleanly.")

@@ -216,3 +216,31 @@ def test_parse_and_analyze_all_types_includes_csv():
     ]:
         report = parse_and_analyze(sample, log_type=log_type)
         assert report.get("log_type") == log_type
+
+
+DOCKER_STDOUT_ONLY = (
+    "PostgreSQL Database directory appears to contain a database; Skipping initialization\n\n\n" * 13
+)
+
+
+def test_unrecognized_adds_stderr_hint():
+    result = parse_and_analyze(DOCKER_STDOUT_ONLY, log_type="auto")
+    assert result["log_type"] is None
+    assert "Could not auto-detect log type" in result["error"]
+    assert "2>&1" in result["error"]
+
+
+def test_unrecognized_file_adds_stderr_hint(tmp_path):
+    from app.analyzers.report import parse_and_analyze_file
+    f = tmp_path / "psql16_logs"
+    f.write_text(DOCKER_STDOUT_ONLY)
+    result = parse_and_analyze_file(str(f), log_type="auto")
+    assert "2>&1" in result["error"]
+
+
+def test_ambiguous_match_has_no_stderr_hint():
+    # one real access line among noise: some format matched, so the hint would mislead
+    raw = "10.0.0.1 - - [18/Jul/2025:10:00:00 +0500] \"GET / HTTP/1.1\" 200 100\nrandom line"
+    result = parse_and_analyze(raw, log_type="auto")
+    assert "Could not auto-detect log type" in result["error"]
+    assert "2>&1" not in result["error"]

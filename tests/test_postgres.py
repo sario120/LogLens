@@ -392,3 +392,57 @@ def test_unique_tables():
     parser = PostgresParser()
     report = parser.parse(raw)
     assert report["summary"]["unique_tables"] == 2
+
+
+DOCKER_TS_SAMPLE = """\
+2026-11-26T10:01:18.136435000Z PostgreSQL Database directory appears to contain a database; Skipping initialization
+2026-11-26T10:01:18.136440000Z
+2026-11-26T10:01:18.200000000Z 2026-11-26 10:01:18.200 UTC [1] LOG:  database system is ready to accept connections
+2026-11-26T10:01:19.000000000Z 2026-11-26 10:01:19.000 UTC [7] LOG:  statement: SAVEPOINT "s1_x1"
+2026-11-26T10:01:19.100000000Z 2026-11-26 10:01:19.100 UTC [7] LOG:  statement: RELEASE SAVEPOINT "s1_x1"
+2026-11-26T10:01:19.200000000Z 2026-11-26 10:01:19.200 UTC [7] LOG:  execute <unnamed>: DECLARE "c1" NO SCROLL CURSOR FOR SELECT 1
+2026-11-26T10:01:19.300000000Z 2026-11-26 10:01:19.300 UTC [7] LOG:  statement: 
+2026-11-26T10:01:19.300000001Z 	            SELECT c.relname
+2026-11-26T10:01:19.300000002Z 	            FROM pg_catalog.pg_class c
+2026-11-26T10:01:19.300000003Z 	        
+2026-11-26T10:01:20.000000000Z 2026-11-26 10:01:20.000 UTC [7] ERROR:  duplicate key value violates unique constraint "t_key"
+2026-11-26T10:01:20.000000001Z 2026-11-26 10:01:20.000 UTC [7] DETAIL:  Key (k)=(1) already exists.
+2026-11-26T10:01:20.000000002Z 2026-11-26 10:01:20.000 UTC [7] STATEMENT:  INSERT INTO "t" ("k") VALUES (1)
+2026-11-26T10:01:21.000000000Z 2026-11-26 10:01:21.000 UTC [1] LOG:  checkpoint starting: time
+2026-11-26T10:01:22.000000000Z 2026-11-26 10:01:22.000 UTC [1] LOG:  checkpoint complete: wrote 3 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.101 s, sync=0.002 s, total=0.110 s; sync files=2, longest=0.001 s, average=0.001 s; distance=10 kB, estimate=10 kB
+2026-11-26T10:01:23.000000000Z 2026-11-26 10:01:23.000 UTC [1] LOG:  received fast shutdown request
+"""
+
+
+def test_docker_timestamps_prefix():
+    r = PostgresParser().parse(DOCKER_TS_SAMPLE)
+    assert r["parse_errors"] == 0
+    assert r["summary"]["errors"] == 1
+    entries = r["_entries"]
+    # PostgreSQL's own timestamp wins over docker's
+    assert entries[1]["timestamp"] == "2026-11-26T10:01:18.200"
+    # banner keeps docker's timestamp instead of an empty one
+    assert entries[0]["timestamp"].startswith("2026-11-26T10:01:18")
+    multi = next(e for e in entries if "pg_class" in e["message"])
+    assert "SELECT c.relname FROM pg_catalog.pg_class c" in multi["message"]
+    err = next(e for e in entries if e["level"] == "ERROR")
+    assert err["failed_statement"].startswith('INSERT INTO "t"')
+
+
+def test_statement_types_and_execute():
+    r = PostgresParser().parse(DOCKER_TS_SAMPLE)
+    types = {row["stmt_type"]: row["count"] for row in r["tables"]["statement_types"]}
+    assert types.get("SAVEPOINT") == 1
+    assert types.get("RELEASE") == 1
+    assert types.get("DECLARE") == 1  # from "execute <unnamed>:"
+
+
+def test_checkpoint_count_only_completed():
+    r = PostgresParser().parse(DOCKER_TS_SAMPLE)
+    assert r["checkpoint_metrics"]["count"] == 1
+
+
+def test_restart_finding():
+    r = PostgresParser().parse(DOCKER_TS_SAMPLE)
+    titles = [f["title"] for f in r["findings"]]
+    assert any(t.startswith("Server started 1 time(s)") and "1 requested shutdown" in t for t in titles)

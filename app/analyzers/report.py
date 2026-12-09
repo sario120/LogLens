@@ -139,6 +139,21 @@ def detect_log_type(raw: str) -> tuple[str | None, float, dict[str, int]]:
     return best, confidence, scores
 
 
+AUTO_DETECT_ERROR = "Could not auto-detect log type. Please select the log type manually."
+NO_LOG_LINES_HINT = (
+    " No recognizable log lines were found in the file. If you exported it with `docker logs`, note that"
+    " many services (PostgreSQL, nginx, MySQL, Redis) write their logs to stderr, which `>` does not capture:"
+    " use `docker logs <container> > file.log 2>&1`."
+)
+
+
+def auto_detect_error(scores: dict[str, int] | None) -> str:
+    """Error for a failed auto-detect; adds the stderr hint when no line looked like any known format."""
+    if scores is not None and not any(scores.values()):
+        return AUTO_DETECT_ERROR + NO_LOG_LINES_HINT
+    return AUTO_DETECT_ERROR
+
+
 def parse_and_analyze(raw: str, log_type: str | None = None, exclude_ips: list[str] | None = None, return_parser: bool = False,
                       slow_threshold: float | None = None, critical_threshold: float | None = None):
     detection_confidence = None
@@ -147,10 +162,7 @@ def parse_and_analyze(raw: str, log_type: str | None = None, exclude_ips: list[s
         log_type, detection_confidence, detection_scores = detect_log_type(raw)
 
     if not log_type:
-        result = {
-            "error": "Could not auto-detect log type. Please select the log type manually.",
-            "log_type": None,
-        }
+        result = {"error": auto_detect_error(detection_scores), "log_type": None}
         return (result, None) if return_parser else result
 
     if log_type not in PARSERS:
@@ -201,10 +213,7 @@ def parse_and_analyze_file(filepath: str, log_type: str | None = None, exclude_i
         log_type, detection_confidence, detection_scores = detect_log_type_from_file(filepath)
 
     if not log_type:
-        result = {
-            "error": "Could not auto-detect log type. Please select the log type manually.",
-            "log_type": None,
-        }
+        result = {"error": auto_detect_error(detection_scores), "log_type": None}
         return (result, None) if return_parser else result
 
     if log_type not in PARSERS:
