@@ -187,8 +187,14 @@
 </div>
 </div>
 
-<div x-show="$store.auth.loggedIn" x-cloak class="min-h-screen flex flex-col" x-data="analyzer">
-    <header class="sticky top-0 z-50 transition-colors" :class="$store.theme.dark ? 'border-b' : 'border-b'" :style="$store.theme.dark ? 'background:rgba(8,47,73,0.85);backdrop-filter:blur(12px);border-bottom-color:rgba(212,175,55,0.25)' : 'background:var(--c-surface);border-bottom-color:var(--c-border)'">
+<div x-show="$store.auth.loggedIn" x-cloak class="app-shell min-h-screen flex flex-col" x-data="analyzer">
+    <!-- Same backdrop as the sign-in page, kept still here so long reports scroll smoothly -->
+    <div class="app-scene" aria-hidden="true">
+      <div class="login-orb app-orb-a"></div>
+      <div class="login-orb app-orb-b"></div>
+      <div class="login-grid absolute inset-0"></div>
+    </div>
+    <header class="app-header sticky top-0 z-50 border-b">
       <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-14 flex items-center justify-between">
         <a href="/" class="flex items-center gap-2.5">
           <div class="w-8 h-8 rounded-lg flex items-center justify-center" style="background:var(--c-surface-raised);border:1px solid var(--c-border)">
@@ -249,12 +255,12 @@
             </div>
 
             <template x-if="inputMode==='file'">
-              <div class="mb-5"
+              <div
                 @dragover.prevent="dragOver=true"
                 @dragleave.prevent="dragOver=false"
                 @drop.prevent="dragOver=false; file=$event.dataTransfer.files[0]; if(file) inputMode='file'"
                 :class="dragOver ? 'drag-active' : ''"
-                class="border-2 border-dashed border-dark-600 rounded-xl p-10 text-center cursor-pointer hover:border-gray-500 transition"
+                class="mb-5 border-2 border-dashed border-dark-600 rounded-xl p-10 text-center cursor-pointer hover:border-gray-500 transition"
                 role="button" tabindex="0" aria-label="Choose a log file to upload"
                 @click="$refs.fileInput.click()"
                 @keydown.enter="$refs.fileInput.click()"
@@ -385,10 +391,7 @@
                 class="w-full px-4 py-2.5 rounded-lg bg-dark-700 border border-dark-600 text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-accent-500 focus:border-transparent transition text-sm">
             </div>
 
-            <button x-show="inputMode !== 'batch'" @click="analyze()" :disabled="!file && !pasteContent.trim()" class="w-full py-3 px-4 rounded-lg text-white font-semibold transition text-sm flex items-center justify-center gap-2 min-h-[44px]"
-              style="background:linear-gradient(135deg, var(--c-accent-mid), var(--c-accent-deep));box-shadow:0 4px 20px rgba(212,175,55,0.25);opacity:0.95"
-              :disabled="!file && !pasteContent.trim()"
-              :class="(!file && !pasteContent.trim()) ? 'opacity-40 cursor-not-allowed' : 'hover:shadow-[0_6px_28px_rgba(212,175,55,0.4)] hover:opacity-100'">
+            <button x-show="inputMode !== 'batch'" @click="analyze()" :disabled="!file && !pasteContent.trim()" class="neu-btn w-full py-3 px-4 rounded-xl font-semibold text-sm flex items-center justify-center gap-2 min-h-[48px]">
               <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/></svg>
               Analyze Logs
             </button>

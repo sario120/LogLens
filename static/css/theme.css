@@ -320,3 +320,114 @@
   .login-orb, .login-card::before, .status-online, .preview-line, .check-pop { animation: none; }
   .neu-btn, .glass-pill, .preview-bar, .lock-fill { transition: none; }
 }
+
+/* ─── Signed-in app: the sign-in page's look (glass cards, neumorphic controls) ─── */
+:root {
+  --app-card-bg: rgba(255,255,255,0.68);
+  --app-card-border: rgba(255,255,255,0.85);
+  --app-card-edge: rgba(15,23,42,0.07);
+  --app-card-shadow: 0 18px 44px -22px rgba(30,41,59,0.30), 0 1px 3px rgba(30,41,59,0.06);
+  --app-header-bg: rgba(248,250,253,0.72);
+  --app-header-border: rgba(15,23,42,0.08);
+}
+[data-theme="dark"] {
+  --app-card-bg: rgba(12,38,60,0.62);
+  --app-card-border: rgba(255,255,255,0.09);
+  --app-card-edge: rgba(0,0,0,0.30);
+  --app-card-shadow: 0 22px 50px -24px rgba(0,0,0,0.70), 0 1px 3px rgba(0,0,0,0.30);
+  --app-header-bg: rgba(6,26,43,0.72);
+  --app-header-border: rgba(212,175,55,0.18);
+}
+.app-shell { position: relative; isolation: isolate; background: var(--login-bg); }
+.app-scene { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
+/* Dimmer and still: content sits on top of these for long stretches. */
+.app-scene .login-orb { animation: none; }
+.app-orb-a { width: 34rem; height: 34rem; top: -14rem; right: -10rem; background: var(--login-orb-a); opacity: .30 !important; }
+.app-orb-b { width: 30rem; height: 30rem; bottom: -14rem; left: -12rem; background: var(--login-orb-b); opacity: .30 !important; }
+[data-theme="dark"] .app-orb-a { opacity: .16 !important; }
+[data-theme="dark"] .app-orb-b { opacity: .24 !important; }
+
+.app-header {
+  background: var(--app-header-bg);
+  border-bottom-color: var(--app-header-border);
+  -webkit-backdrop-filter: blur(18px) saturate(160%); backdrop-filter: blur(18px) saturate(160%);
+}
+
+/* Cards: frosted panels. No backdrop blur here: report cards can be thousands of pixels tall and
+   the backdrop is already soft, so the tint alone reads as glass without slowing scrolling. */
+.app-shell .bg-dark-800:is(.rounded-xl, .rounded-2xl) {
+  background: var(--app-card-bg);
+  border-color: var(--app-card-border);
+  box-shadow: var(--app-card-shadow), inset 0 1px 0 var(--app-card-border), inset 0 -1px 0 var(--app-card-edge);
+}
+/* A card inside a card stays flatter so the hierarchy is clear. */
+.app-shell .bg-dark-800:is(.rounded-xl, .rounded-2xl) .bg-dark-800:is(.rounded-xl, .rounded-2xl) {
+  box-shadow: 0 6px 18px -12px rgba(0,0,0,.35), inset 0 1px 0 var(--app-card-border);
+}
+.app-shell .rounded-xl { border-radius: 1rem; }
+
+/* Fields: pressed into the surface. */
+.app-shell :is(input, select, textarea).bg-dark-700 {
+  background-color: var(--neu-base);
+  border-color: var(--neu-field-border);
+  box-shadow: inset 3px 3px 8px var(--neu-dark), inset -3px -3px 8px var(--neu-light);
+  border-radius: .85rem;
+}
+.app-shell :is(input, select, textarea).bg-dark-700:focus {
+  border-color: var(--c-accent-mid);
+  box-shadow: inset 3px 3px 8px var(--neu-dark), inset -3px -3px 8px var(--neu-light), 0 0 0 3px rgba(212,175,55,.32);
+  --tw-ring-shadow: 0 0 #0000;
+}
+
+/* Secondary buttons: raised, pressed while clicked. */
+.app-shell button.bg-dark-700 {
+  background: var(--neu-base);
+  border-color: var(--neu-field-border);
+  box-shadow: 4px 4px 10px var(--neu-dark), -4px -4px 10px var(--neu-light);
+  border-radius: .85rem;
+  transition: box-shadow .15s ease, color .15s ease, transform .15s ease;
+}
+.app-shell button.bg-dark-700:hover:not(:disabled) { color: var(--c-text); transform: translateY(-1px); }
+.app-shell button.bg-dark-700:active:not(:disabled) { transform: none; box-shadow: inset 3px 3px 8px var(--neu-dark), inset -3px -3px 8px var(--neu-light); }
+
+/* Primary buttons: the gold sign-in button. */
+.app-shell button.bg-accent-500 {
+  color: var(--c-on-accent);
+  background: linear-gradient(145deg, #f0d466, #d4af37 55%, #c29a24);
+  box-shadow: 4px 4px 12px var(--neu-dark), -3px -3px 10px var(--neu-light), inset 0 1px 0 rgba(255,255,255,.45);
+  border-radius: .85rem;
+}
+.app-shell button.bg-accent-500:hover:not(:disabled) { filter: brightness(1.04); }
+.app-shell .neu-btn:disabled { opacity: 1; }
+
+/* Tab strips: a pressed-in track with a raised active tab. */
+.app-shell [role="tablist"].bg-dark-700 {
+  background: var(--neu-base);
+  box-shadow: inset 3px 3px 8px var(--neu-dark), inset -3px -3px 8px var(--neu-light);
+  border-radius: 1rem; padding: .35rem;
+}
+.app-shell [role="tablist"] .tab-active {
+  background: var(--app-card-bg);
+  color: var(--c-tx-accent);
+  box-shadow: 3px 3px 8px var(--neu-dark), -3px -3px 8px var(--neu-light);
+  border-radius: .75rem;
+}
+
+/* Small stat tiles and list rows inside cards: pressed-in tiles, like the sign-in preview. */
+.app-shell div.bg-dark-700:is(.rounded-lg, .rounded-xl):not([role="tablist"]) {
+  background: var(--neu-base);
+  border-color: var(--neu-field-border);
+  box-shadow: inset 3px 3px 7px var(--neu-dark), inset -3px -3px 7px var(--neu-light);
+  border-radius: .9rem;
+}
+
+/* Drop zones. */
+.app-shell .border-dashed { border-radius: 1.1rem; border-color: var(--c-border-dark); background: color-mix(in srgb, var(--neu-base) 55%, transparent); }
+.app-shell .border-dashed:hover, .app-shell .border-dashed.drag-active { border-color: var(--c-accent-mid) !important; }
+
+/* Modals and toasts float above everything: give them real frosted glass. */
+.app-shell [role="dialog"] .bg-dark-800, .app-shell .fixed.bottom-4.right-4 {
+  -webkit-backdrop-filter: blur(20px) saturate(160%); backdrop-filter: blur(20px) saturate(160%);
+}
+
+@media print { .app-scene { display: none; } .app-shell { background: #fff; } }
