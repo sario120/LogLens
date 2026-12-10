@@ -12,3 +12,7 @@ tailwind.config.js
 static/css/tailwind-input.css
 .venv/
 .coverage
+
+# Local sample logs
+psql16_logs
+*.log.gz

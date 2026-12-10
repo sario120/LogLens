@@ -1,3 +1,4 @@
+import re
 import time
 from abc import ABC, abstractmethod
 
@@ -8,6 +9,42 @@ MONTH_MAP = {
     "Jan": 1, "Feb": 2, "Mar": 3, "Apr": 4, "May": 5, "Jun": 6,
     "Jul": 7, "Aug": 8, "Sep": 9, "Oct": 10, "Nov": 11, "Dec": 12,
 }
+
+
+_ISO_RE = re.compile(r'^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)')
+_SYSLOG_RE = re.compile(r'^([A-Z][a-z]{2})\s+(\d{1,2})\s+(\d{2}:\d{2}:\d{2})')
+
+
+def iso_ts(ts, year: int | str | None = None) -> str:
+    """Sortable 'YYYY-MM-DDTHH:MM:SS[.fff]' form of a parser timestamp.
+
+    Syslog timestamps carry no year; `year` fills it in (default: the current year).
+    Anything unrecognised is returned unchanged."""
+    if not ts:
+        return ""
+    s = str(ts).strip()
+    m = _ISO_RE.match(s)
+    if m:
+        return f"{m.group(1)}T{m.group(2)}"
+    m = _SYSLOG_RE.match(s)
+    if m and m.group(1) in MONTH_MAP:
+        y = int(year) if year else time.localtime().tm_year
+        return f"{y:04d}-{MONTH_MAP[m.group(1)]:02d}-{int(m.group(2)):02d}T{m.group(3)}"
+    return s
+
+
+def in_time_window(ts, time_from: str | None, time_to: str | None) -> bool:
+    """True if `ts` lies in [time_from, time_to] (ISO strings, either may be empty; `time_to` is
+    inclusive at its own precision, so '2024-01-01T13:00' keeps everything up to 13:00:59)."""
+    year = (time_from or time_to or "")[:4] or None
+    t = iso_ts(ts, year)
+    if not t or not t[:4].isdigit():
+        return False
+    if time_from and t < time_from:
+        return False
+    if time_to and t[:len(time_to)] > time_to:
+        return False
+    return True
 
 
 class BaseParser(ABC):
@@ -28,7 +65,8 @@ class BaseParser(ABC):
         self._raw_lines = []
         self._source_file = None
 
-    def parse(self, raw: str, exclude_ips: list[str] | None = None) -> dict:
+    def parse(self, raw: str, exclude_ips: list[str] | None = None,
+              time_from: str | None = None, time_to: str | None = None) -> dict:
         t0 = time.time()
         lines = raw.strip().splitlines()
         self._raw_lines = lines
@@ -55,18 +93,15 @@ class BaseParser(ABC):
             else:
                 self.errors += 1
 
-        if exclude_ips:
-            skip = set(exclude_ips)
-            filtered = [(e, ln) for e, ln in zip(self.entries, self._line_numbers) if self._get_ip(e) not in skip]
-            self.entries = [e for e, _ in filtered]
-            self._line_numbers = [ln for _, ln in filtered]
-            parsed = len(self.entries)
+        if exclude_ips or time_from or time_to:
+            parsed = self._apply_filters(exclude_ips, time_from, time_to)
 
         self.processing_ms = round((time.time() - t0) * 1000, 1)
         self._compute_time_range()
         return self._build_report(total, parsed)
 
-    def parse_file(self, filepath: str, exclude_ips: list[str] | None = None) -> dict:
+    def parse_file(self, filepath: str, exclude_ips: list[str] | None = None,
+                   time_from: str | None = None, time_to: str | None = None) -> dict:
         t0 = time.time()
         self._source_file = filepath
         self._raw_lines = []
@@ -95,16 +130,22 @@ class BaseParser(ABC):
                 else:
                     self.errors += 1
 
-        if exclude_ips:
-            skip = set(exclude_ips)
-            filtered = [(e, ln) for e, ln in zip(self.entries, self._line_numbers) if self._get_ip(e) not in skip]
-            self.entries = [e for e, _ in filtered]
-            self._line_numbers = [ln for _, ln in filtered]
-            parsed = len(self.entries)
+        if exclude_ips or time_from or time_to:
+            parsed = self._apply_filters(exclude_ips, time_from, time_to)
 
         self.processing_ms = round((time.time() - t0) * 1000, 1)
         self._compute_time_range()
         return self._build_report(total, parsed)
+
+    def _apply_filters(self, exclude_ips, time_from, time_to) -> int:
+        """Drop entries from excluded IPs or outside the time window; returns the new entry count."""
+        skip = set(exclude_ips or ())
+        keep = [(e, ln) for e, ln in zip(self.entries, self._line_numbers)
+                if (not skip or self._get_ip(e) not in skip)
+                and (not (time_from or time_to) or in_time_window(e.get("timestamp"), time_from, time_to))]
+        self.entries = [e for e, _ in keep]
+        self._line_numbers = [ln for _, ln in keep]
+        return len(self.entries)
 
     def _get_ip(self, entry: dict) -> str | None:
         return entry.get("ip") or entry.get("source_ip") or entry.get("client")

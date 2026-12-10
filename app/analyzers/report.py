@@ -155,7 +155,8 @@ def auto_detect_error(scores: dict[str, int] | None) -> str:
 
 
 def parse_and_analyze(raw: str, log_type: str | None = None, exclude_ips: list[str] | None = None, return_parser: bool = False,
-                      slow_threshold: float | None = None, critical_threshold: float | None = None):
+                      slow_threshold: float | None = None, critical_threshold: float | None = None,
+                      time_from: str | None = None, time_to: str | None = None):
     detection_confidence = None
     detection_scores = None
     if not log_type or log_type == "auto":
@@ -171,13 +172,15 @@ def parse_and_analyze(raw: str, log_type: str | None = None, exclude_ips: list[s
 
     try:
         parser = PARSERS[log_type](slow_threshold=slow_threshold, critical_threshold=critical_threshold)
-        report = parser.parse(raw, exclude_ips=exclude_ips)
+        report = parser.parse(raw, exclude_ips=exclude_ips, time_from=time_from, time_to=time_to)
         report["detected_type"] = log_type
         if detection_confidence is not None:
             report["detection_confidence"] = detection_confidence
             report["detection_scores"] = {k: v for k, v in detection_scores.items() if v > 0}
         if exclude_ips:
             report["excluded_ips"] = exclude_ips
+        if time_from or time_to:
+            report["time_filter"] = {"from": time_from or "", "to": time_to or ""}
         return (report, parser) if return_parser else report
     except Exception as exc:
         result = {"error": f"Failed to parse {log_type} logs: {exc}", "log_type": log_type}
@@ -204,7 +207,8 @@ def detect_log_type_from_file(filepath: str) -> tuple[str | None, float, dict[st
 
 
 def parse_and_analyze_file(filepath: str, log_type: str | None = None, exclude_ips: list[str] | None = None, return_parser: bool = False,
-                      slow_threshold: float | None = None, critical_threshold: float | None = None):
+                      slow_threshold: float | None = None, critical_threshold: float | None = None,
+                      time_from: str | None = None, time_to: str | None = None):
     """Parse and analyze from a file path (streaming, memory-efficient)."""
     detection_confidence = None
     detection_scores = None
@@ -222,13 +226,15 @@ def parse_and_analyze_file(filepath: str, log_type: str | None = None, exclude_i
 
     try:
         parser = PARSERS[log_type](slow_threshold=slow_threshold, critical_threshold=critical_threshold)
-        report = parser.parse_file(filepath, exclude_ips=exclude_ips)
+        report = parser.parse_file(filepath, exclude_ips=exclude_ips, time_from=time_from, time_to=time_to)
         report["detected_type"] = log_type
         if detection_confidence is not None:
             report["detection_confidence"] = detection_confidence
             report["detection_scores"] = {k: v for k, v in detection_scores.items() if v > 0}
         if exclude_ips:
             report["excluded_ips"] = exclude_ips
+        if time_from or time_to:
+            report["time_filter"] = {"from": time_from or "", "to": time_to or ""}
         return (report, parser) if return_parser else report
     except Exception as exc:
         result = {"error": f"Failed to parse {log_type} logs: {exc}", "log_type": log_type}

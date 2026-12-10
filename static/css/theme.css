@@ -1,0 +1,189 @@
+/* LogLens theme tokens and component styles (moved out of templates/index.html). */
+:root {
+  /* ─── Light Theme (softer) ─── */
+  --c-bg: #f0f2f6;
+  --c-surface: #f8f9fc;
+  --c-surface-raised: #edf0f5;
+  --c-card: #fafbff;
+  --c-hover: #e8ecf2;
+  --c-active: #dde3eb;
+  --c-text: #1a2332;
+  --c-text-dim: #3d4a5c;
+  --c-text-muted: #4b5563;
+  --c-text-inverse: #ffffff;
+  --c-border: #e2e8f0;
+  --c-border-medium: #c8d0dc;
+  --c-border-dark: #9aa8b9;
+  --c-shadow: 0 1px 3px rgba(0,0,0,0.06), 0 1px 2px rgba(0,0,0,0.04);
+  --c-shadow-dropdown: 0 4px 12px rgba(0,0,0,0.08);
+  --c-shadow-modal: 0 8px 32px rgba(0,0,0,0.10);
+  --c-accent: #e8c84a;
+  --c-accent-mid: #d4af37;
+  --c-accent-deep: #b8941e;
+  --c-success: #22c55e;
+  --c-warning: #f59e0b;
+  --c-danger: #ef4444;
+  --c-scrollbar-track: #edf0f5;
+  --c-scrollbar-thumb: #c8d0dc;
+  --c-input-bg: #ffffff;
+  --c-gray-50: #f0f2f6;
+  --c-gray-100: #edf0f5;
+  --c-gray-200: #e2e8f0;
+  --c-gray-300: #c8d0dc;
+  --c-gray-400: #9aa8b9;
+  --c-gray-500: #6b7a8e;
+  --c-gray-600: #3d4a5c;
+  --c-gray-700: #2a3650;
+  --c-gray-800: #222838;
+  --c-gray-900: #1a1f2e;
+  /* Text-only colours (WCAG AA >= 4.5:1 on light surfaces). The gray/status vars above are also
+     used for borders and fills, so text gets its own scale instead of reusing them. */
+  --c-tx-200: #111827; --c-tx-300: #1f2937; --c-tx-400: #374151; --c-tx-500: #4b5563;
+  --c-tx-600: #4b5563; --c-tx-700: #374151; --c-tx-900: #111827;
+  --c-tx-accent: #7a5a00; --c-tx-success: #166534; --c-tx-warning: #92400e; --c-tx-danger: #991b1b;
+  --c-tx-placeholder: #5b6472; --c-on-accent: #1a1405;
+}
+[data-theme="dark"] {
+  /* ─── Dark Theme (softer, warmer) ─── */
+  --c-bg: #082f49;
+  --c-surface: rgba(8,47,73,0.55);
+  --c-surface-raised: rgba(8,47,73,0.7);
+  --c-card: rgba(8,47,73,0.45);
+  --c-hover: rgba(8,47,73,0.8);
+  --c-active: rgba(212,175,55,0.12);
+  --c-text: #f1f5f9;
+  --c-text-dim: #cbd5e1;
+  --c-text-muted: #a3b1c4;
+  --c-text-inverse: #0a0e17;
+  --c-border: #2a3650;
+  --c-border-medium: #3a4a6a;
+  --c-border-dark: #4e5f82;
+  --c-shadow: 0 1px 3px rgba(0,0,0,0.3);
+  --c-shadow-dropdown: 0 4px 12px rgba(0,0,0,0.4);
+  --c-shadow-modal: 0 8px 32px rgba(0,0,0,0.5);
+  --c-accent: #e8c84a;
+  --c-accent-mid: #d4af37;
+  --c-accent-deep: #b8941e;
+  --c-success: #22c55e;
+  --c-warning: #f59e0b;
+  --c-danger: #ef4444;
+  --c-scrollbar-track: #222838;
+  --c-scrollbar-thumb: #3a4a6a;
+  --c-input-bg: #1e2436;
+  --c-gray-50: #1a1f2e;
+  --c-gray-100: #222838;
+  --c-gray-200: #e8edf5;
+  --c-gray-300: #b0bed9;
+  --c-gray-400: #94a3b8;
+  --c-gray-500: #94a3b8;
+  --c-gray-600: #94a3b8;
+  --c-gray-700: #64748b;
+  --c-gray-800: #2a3650;
+  --c-gray-900: #1a1f2e;
+  /* Text-only colours (WCAG AA >= 4.5:1 on the dark navy surfaces) */
+  --c-tx-200: #f1f5f9; --c-tx-300: #dbe3ee; --c-tx-400: #b9c5d6; --c-tx-500: #a3b1c4;
+  --c-tx-600: #a3b1c4; --c-tx-700: #94a3b8; --c-tx-900: #f8fafc;
+  --c-tx-accent: #e8c84a; --c-tx-success: #4ade80; --c-tx-warning: #fbbf24; --c-tx-danger: #fca5a5;
+  --c-tx-placeholder: #8a9bb3; --c-on-accent: #1a1405;
+}
+*{scrollbar-width:thin;scrollbar-color:var(--c-scrollbar-thumb) var(--c-scrollbar-track)}
+*::-webkit-scrollbar{width:6px;height:6px}
+*::-webkit-scrollbar-track{background:var(--c-scrollbar-track)}
+*::-webkit-scrollbar-thumb{background:var(--c-scrollbar-thumb);border-radius:3px}
+.drag-active{border-color:var(--c-accent-mid)!important;background:var(--c-hover)!important}
+.spinner{border:3px solid var(--c-surface-raised);border-top-color:var(--c-accent-mid);border-radius:50%;width:40px;height:40px;animation:spin .7s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.fade-in{animation:fadeIn .3s ease-out}
+@keyframes fadeIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+.tab-active{background:rgba(212,175,55,0.15);color:var(--c-tx-accent);font-weight:600;box-shadow:0 1px 3px var(--c-shadow)}
+[data-theme="dark"] thead tr{background:rgba(212,175,55,0.06)}
+[data-theme="dark"] thead th{color:var(--c-accent) !important;font-weight:600}
+#report-content .space-y-6 > div > .bg-dark-800{background:var(--c-surface);border-color:var(--c-border)}
+[data-theme="dark"] th.sortable{cursor:pointer;user-select:none;transition:color .15s}
+[data-theme="dark"] th.sortable:hover{color:var(--c-tx-accent)}
+.sort-icon{font-size:10px;margin-left:4px;opacity:0.6}
+.clickable{cursor:pointer;transition:color .15s}
+.clickable:hover{color:var(--c-accent) !important}
+[x-cloak]{display:none!important}
+@media print {
+  body { background: white !important; color: #111 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .bg-dark-800, .bg-dark-700, .bg-dark-900 { background: #f9fafb !important; border-color: #e5e7eb !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .text-white, .text-gray-200, .text-gray-300 { color: #111 !important; }
+  .text-gray-400, .text-gray-500 { color: #4b5563 !important; }
+  .text-accent-400 { color: #2563eb !important; }
+  .text-success { color: #16a34a !important; }
+  .text-warning { color: #d97706 !important; }
+  .text-danger { color: #dc2626 !important; }
+  .border-dark-600, .border-dark-700 { border-color: #d1d5db !important; }
+  button, .spinner, [x-cloak] { display: none !important; }
+  #toast-container { display: none !important; }
+  #report-content .rounded-xl { break-inside: avoid; page-break-inside: avoid; }
+  canvas[data-chart] { max-width: 100% !important; }
+}
+.skeleton{background:linear-gradient(90deg,var(--c-surface-raised) 25%,var(--c-hover) 50%,var(--c-surface-raised) 75%);background-size:200% 100%;animation:shimmer 1.5s infinite;border-radius:8px}
+@keyframes shimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}
+.table-scroll thead th:first-child,
+.table-scroll tbody td:first-child { position: sticky; left: 0; z-index: 1; }
+.table-scroll thead th:first-child { background: var(--c-surface-raised); }
+.table-scroll tbody td:first-child { background: var(--c-surface); }
+.table-scroll tbody tr:hover td:first-child { background: var(--c-surface-raised); }
+/* Readable text in both themes: map text utilities onto the text-only scale */
+.text-gray-200{color:var(--c-tx-200)}.text-gray-300{color:var(--c-tx-300)}.text-gray-400{color:var(--c-tx-400)}
+.text-gray-500{color:var(--c-tx-500)}.text-gray-600{color:var(--c-tx-600)}.text-gray-700{color:var(--c-tx-700)}.text-gray-900{color:var(--c-tx-900)}
+.hover\:text-gray-200:hover{color:var(--c-tx-200)}.hover\:text-gray-400:hover{color:var(--c-tx-400)}.hover\:text-gray-600:hover{color:var(--c-tx-600)}
+.text-accent-400,.hover\:text-accent-400:hover,.clickable:hover,.group:focus-within .group-focus-within\:text-accent-400,.group:focus-within .group-focus-within\:text-accent-500{color:var(--c-tx-accent)}
+.clickable:hover{color:var(--c-tx-accent)!important}
+.text-success{color:var(--c-tx-success)}.text-warning{color:var(--c-tx-warning)}.text-danger,.hover\:text-danger:hover{color:var(--c-tx-danger)}
+.placeholder-gray-400::placeholder,.placeholder-gray-500::placeholder,.placeholder-gray-600::placeholder{color:var(--c-tx-placeholder);opacity:1}
+/* White text on the gold accent is ~1.9:1 in dark mode; use near-black ink on accent fills instead */
+.bg-accent-500.text-white,.bg-accent-600.text-white,.bg-gradient-to-r.from-accent-500.text-white,.bg-gradient-to-r.from-accent-400.text-white,
+.hover\:bg-accent-600:hover.text-white{color:var(--c-on-accent)}
+[data-theme="dark"] thead th{color:var(--c-tx-accent)!important}
+/* Utilities used in this template but missing from the precompiled app.css */
+.bg-danger\/10{background-color:rgba(239,68,68,.10)}.bg-danger\/15{background-color:rgba(239,68,68,.15)}.bg-danger\/20{background-color:rgba(239,68,68,.20)}
+.bg-warning\/10{background-color:rgba(245,158,11,.10)}.bg-warning\/15{background-color:rgba(245,158,11,.15)}.bg-warning\/20{background-color:rgba(245,158,11,.20)}
+.bg-success\/15{background-color:rgba(34,197,94,.15)}
+.bg-accent-500\/15{background-color:rgba(212,175,55,.15)}.bg-accent-500\/20{background-color:rgba(212,175,55,.20)}
+.bg-black\/50{background-color:rgba(0,0,0,.5)}.bg-transparent{background-color:transparent}
+.bg-dark-600{background-color:var(--c-border)}.bg-dark-700\/50{background-color:var(--c-surface-raised)}
+.border-danger\/20{border-color:rgba(239,68,68,.20)}.border-danger\/30{border-color:rgba(239,68,68,.30)}
+.border-warning\/30{border-color:rgba(245,158,11,.30)}.border-success\/30{border-color:rgba(34,197,94,.30)}
+.border-accent-500\/20{border-color:rgba(212,175,55,.20)}.border-accent-500\/30{border-color:rgba(212,175,55,.30)}
+.border-dark-500{border-color:var(--c-border-medium)}.border-dark-600\/50,.border-dark-600\/60,.border-dark-700\/50{border-color:var(--c-border)}
+.border-transparent{border-color:transparent}.border-l-2{border-left-width:2px}
+.hover\:bg-dark-700\/30:hover{background-color:var(--c-hover)}.hover\:border-accent-500\/30:hover{border-color:rgba(212,175,55,.30)}.hover\:text-accent-400:hover{color:var(--c-accent)}
+.space-y-2>:not([hidden])~:not([hidden]){margin-top:.5rem}.space-y-3>:not([hidden])~:not([hidden]){margin-top:.75rem}
+.h-fit{height:fit-content}.h-5{height:1.25rem}.w-5{width:1.25rem}.w-12{width:3rem}.min-w-0{min-width:0}
+.mt-0\.5{margin-top:.125rem}.mt-3{margin-top:.75rem}.ml-1{margin-left:.25rem}.mx-4{margin-left:1rem;margin-right:1rem}.py-12{padding-top:3rem;padding-bottom:3rem}
+.items-start{align-items:flex-start}.text-right{text-align:right}.leading-relaxed{line-height:1.625}.break-all{word-break:break-all}.whitespace-pre-wrap{white-space:pre-wrap}
+.overflow-y-auto{overflow-y:auto}.select-none{user-select:none}.min-h-\[44px\]{min-height:44px}.min-w-\[44px\]{min-width:44px}.min-w-\[120px\]{min-width:120px}.min-w-\[140px\]{min-width:140px}
+.max-w-4xl{max-width:56rem}.max-w-xl{max-width:36rem}.max-w-\[200px\]{max-width:200px}.max-h-\[600px\]{max-height:600px}.max-h-\[80vh\]{max-height:80vh}.z-\[100\]{z-index:100}
+.transition-transform{transition-property:transform;transition-duration:.15s}
+@keyframes pulse{50%{opacity:.5}}.animate-pulse{animation:pulse 2s cubic-bezier(.4,0,.6,1) infinite}
+@media (min-width:640px){.sm\:inline{display:inline}.sm\:mb-0{margin-bottom:0}}
+@media (min-width:1024px){.lg\:grid-cols-6{grid-template-columns:repeat(6,minmax(0,1fr))}}
+/* High-contrast light palette for exported reports (PDF / HTML), independent of the UI theme */
+.export-light{
+  --c-bg:#ffffff;--c-surface:#ffffff;--c-surface-raised:#f3f4f6;--c-card:#ffffff;--c-hover:#f3f4f6;--c-active:#e5e7eb;
+  --c-text:#111827;--c-text-dim:#374151;--c-text-muted:#4b5563;--c-border:#d1d5db;--c-border-medium:#9ca3af;--c-border-dark:#6b7280;
+  --c-accent:#1d4ed8;--c-accent-mid:#2563eb;--c-accent-deep:#1e40af;--c-success:#15803d;--c-warning:#b45309;--c-danger:#b91c1c;
+  --c-gray-50:#f9fafb;--c-gray-100:#f3f4f6;--c-gray-200:#111827;--c-gray-300:#1f2937;--c-gray-400:#374151;--c-gray-500:#4b5563;
+  --c-gray-600:#4b5563;--c-gray-700:#374151;--c-gray-800:#1f2937;--c-gray-900:#111827;
+  --c-tx-200:#111827;--c-tx-300:#1f2937;--c-tx-400:#374151;--c-tx-500:#4b5563;--c-tx-600:#4b5563;--c-tx-700:#374151;--c-tx-900:#111827;
+  --c-tx-accent:#1d4ed8;--c-tx-success:#15803d;--c-tx-warning:#a15c07;--c-tx-danger:#b91c1c;
+  background:#ffffff;color:#111827;font-family:ui-sans-serif,system-ui,sans-serif;
+}
+.export-light thead tr{background:#f3f4f6}
+.export-light thead th{color:#1f2937 !important;font-weight:600}
+.export-light .table-scroll thead th:first-child,.export-light .table-scroll tbody td:first-child{position:static;background:transparent}
+.export-light table{border-collapse:collapse}
+.export-light tbody tr{border-bottom:1px solid #e5e7eb}
+.export-light .bg-danger\/10{background-color:#fef2f2}.export-light .border-danger\/30{border-color:#fca5a5}
+.export-light .bg-warning\/10{background-color:#fffbeb}.export-light .border-warning\/30{border-color:#fcd34d}
+.export-light .bg-danger\/15,.export-light .bg-danger\/20{background-color:#fee2e2}
+.export-light .bg-warning\/15,.export-light .bg-warning\/20{background-color:#fef3c7}
+.export-light .bg-success\/15{background-color:#dcfce7}
+.export-light .bg-accent-500\/15,.export-light .bg-accent-500\/20{background-color:#dbeafe}
+.export-light img[data-chart-replaced]{background:#ffffff}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border-width:0}
+.sr-only:focus,.sr-only.focus\:not-sr-only:focus{position:fixed;width:auto;height:auto;padding:0.5rem 1rem;margin:0.5rem;overflow:visible;clip:auto;white-space:normal;z-index:999;top:0.5rem;left:0.5rem;background:var(--c-accent-mid);color:white;border-radius:0.5rem;font-size:0.875rem;font-weight:600;}

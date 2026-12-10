@@ -78,7 +78,8 @@ class CsvParser(BaseParser):
                 mapping[header] = None
         return mapping
 
-    def parse(self, raw: str, exclude_ips: list[str] | None = None) -> dict:
+    def parse(self, raw: str, exclude_ips: list[str] | None = None,
+              time_from: str | None = None, time_to: str | None = None) -> dict:
         import time
         t0 = time.time()
         lines = raw.strip().splitlines()
@@ -128,21 +129,15 @@ class CsvParser(BaseParser):
 
         parsed = len(self.entries)
 
-        if exclude_ips:
-            skip = set(exclude_ips)
-            filtered = [
-                (e, ln) for e, ln in zip(self.entries, self._line_numbers)
-                if self._get_ip(e) not in skip
-            ]
-            self.entries = [e for e, _ in filtered]
-            self._line_numbers = [ln for _, ln in filtered]
-            parsed = len(self.entries)
+        if exclude_ips or time_from or time_to:
+            parsed = self._apply_filters(exclude_ips, time_from, time_to)
 
         self.processing_ms = round((time.time() - t0) * 1000, 1)
         self._compute_time_range()
         return self._build_report(total, parsed)
 
-    def parse_file(self, filepath: str, exclude_ips: list[str] | None = None) -> dict:
+    def parse_file(self, filepath: str, exclude_ips: list[str] | None = None,
+                   time_from: str | None = None, time_to: str | None = None) -> dict:
         t0 = time.time()
         self._source_file = filepath
         self._raw_lines = []
@@ -184,15 +179,8 @@ class CsvParser(BaseParser):
             return self._build_report(0, 0)
 
         parsed = len(self.entries)
-        if exclude_ips:
-            skip = set(exclude_ips)
-            filtered = [
-                (e, ln) for e, ln in zip(self.entries, self._line_numbers)
-                if self._get_ip(e) not in skip
-            ]
-            self.entries = [e for e, _ in filtered]
-            self._line_numbers = [ln for _, ln in filtered]
-            parsed = len(self.entries)
+        if exclude_ips or time_from or time_to:
+            parsed = self._apply_filters(exclude_ips, time_from, time_to)
 
         self.processing_ms = round((time.time() - t0) * 1000, 1)
         self._compute_time_range()

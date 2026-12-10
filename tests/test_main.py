@@ -308,9 +308,20 @@ def test_client_ip_forwarded():
     from starlette.testclient import TestClient as TC
     from starlette.requests import Request
 
-    scope = {"type": "http", "headers": [(b"x-forwarded-for", b"1.2.3.4, 5.6.7.8")], "client": ("0.0.0.0", 1234)}
+    import app.main as m
+    scope = {"type": "http", "headers": [(b"x-forwarded-for", b"1.2.3.4, 5.6.7.8")], "client": ("10.0.0.9", 1234)}
     req = Request(scope)
-    assert _client_ip(req) == "1.2.3.4"
+    # Untrusted peer: the header is ignored, so it cannot be spoofed.
+    assert _client_ip(req) == "10.0.0.9"
+    saved = m.TRUSTED_PROXIES
+    m.TRUSTED_PROXIES = ["10.0.0.0/8"]
+    try:
+        # Trusted proxy: the right-most address that is not a trusted proxy is the client.
+        assert _client_ip(req) == "5.6.7.8"
+        req2 = Request({"type": "http", "headers": [(b"x-forwarded-for", b"1.2.3.4, 10.0.0.5")], "client": ("10.0.0.9", 1)})
+        assert _client_ip(req2) == "1.2.3.4"
+    finally:
+        m.TRUSTED_PROXIES = saved
 
 
 def test_client_ip_no_forwarded():
@@ -330,3 +341,159 @@ def test_analyze_file_upload():
     )
     assert response.status_code == 200
     assert response.json()["log_type"] == "nginx_access"
+
+
+# --- auth hardening ---------------------------------------------------------
+
+def test_successful_logins_never_lock_out():
+    from app.main import _auth_attempts
+    _auth_attempts.clear()
+    c = TestClient(app)
+    for _ in range(10):
+        assert c.post("/api/auth", json={"api_key": API_KEY}).status_code == 200
+    _auth_attempts.clear()
+
+
+def test_failed_logins_lock_out_and_say_when():
+    from app.main import _auth_attempts
+    from app.config import AUTH_MAX_ATTEMPTS
+    _auth_attempts.clear()
+    c = TestClient(app)
+    for _ in range(AUTH_MAX_ATTEMPTS):
+        assert c.post("/api/auth", json={"api_key": "wrong"}).status_code == 401
+    r = c.post("/api/auth", json={"api_key": API_KEY})
+    assert r.status_code == 429
+    assert "Retry-After" in r.headers
+    _auth_attempts.clear()
+
+
+def test_spoofed_forwarded_for_does_not_bypass_limit():
+    from app.main import _auth_attempts
+    from app.config import AUTH_MAX_ATTEMPTS
+    _auth_attempts.clear()
+    c = TestClient(app)
+    codes = [c.post("/api/auth", json={"api_key": "wrong"}, headers={"x-forwarded-for": f"9.9.9.{i}"}).status_code
+             for i in range(AUTH_MAX_ATTEMPTS + 2)]
+    assert codes[-1] == 429
+    _auth_attempts.clear()
+
+
+def test_non_ascii_key_is_rejected_not_500():
+    from app.main import _auth_attempts
+    _auth_attempts.clear()
+    r = TestClient(app, raise_server_exceptions=False).post("/api/auth", json={"api_key": "clé-é"})
+    assert r.status_code == 401
+    _auth_attempts.clear()
+
+
+def test_refresh_issues_new_token():
+    r = client.post("/api/refresh", headers=_auth_headers())
+    assert r.status_code == 200
+    data = r.json()
+    assert _verify_token(data["token"]) and data["expires_in"] == TOKEN_TTL
+    assert TestClient(app).post("/api/refresh").status_code == 401
+
+
+def test_session_reports_remaining_time_for_bearer():
+    r = client.get("/api/session", headers=_auth_headers())
+    assert r.status_code == 200 and 0 < r.json()["expires_in"] <= TOKEN_TTL
+
+
+# --- limits -----------------------------------------------------------------
+
+def test_oversized_body_rejected_with_413(monkeypatch):
+    import app.main as m
+    monkeypatch.setattr(m, "_BODY_LIMIT", 100)
+    r = client.post("/api/analyze", json={"content": "x" * 500}, headers=_auth_headers())
+    assert r.status_code == 413
+    assert "MB" in r.json()["detail"]
+
+
+def test_oversized_file_rejected_while_streaming(monkeypatch):
+    import app.main as m
+    monkeypatch.setattr(m, "MAX_UPLOAD_BYTES", 50)
+    r = client.post("/api/analyze", files={"file": ("big.log", ("x" * 200).encode(), "text/plain")},
+                    headers=_auth_headers())
+    assert r.status_code == 413
+
+
+def test_context_window_is_capped():
+    r = client.post("/api/analyze", json={"content": "\n".join([NGINX_MULTI] * 50), "log_type": "nginx_access"},
+                    headers=_auth_headers()).json()
+    ctx = client.get(f"/api/context/{r['analysis_id']}/60?before=100000&after=100000", headers=_auth_headers()).json()
+    assert len(ctx["context"]) <= 101
+
+
+def test_cache_is_bounded(monkeypatch):
+    import app.main as m
+    monkeypatch.setattr(m, "MAX_CACHED_ANALYSES", 3)
+    for _ in range(6):
+        client.post("/api/analyze", json={"content": NGINX_MULTI, "log_type": "nginx_access"}, headers=_auth_headers())
+    assert len(m._analysis_cache) <= 3
+
+
+# --- time-range re-analysis ---------------------------------------------------
+
+def test_reanalyze_time_window():
+    lines = [f'10.0.0.1 - - [18/Jul/2025:{h:02d}:00:00 +0000] "GET /a HTTP/1.1" {500 if h >= 12 else 200} 1'
+             for h in range(24)]
+    r = client.post("/api/analyze", json={"content": "\n".join(lines), "log_type": "nginx_access"},
+                    headers=_auth_headers()).json()
+    assert r["parsed"] == 24
+    f = client.post(f"/api/reanalyze/{r['analysis_id']}", json={"time_from": "2025-07-18T12:00", "time_to": "2025-07-18T14:00"},
+                    headers=_auth_headers()).json()
+    assert f["parsed"] == 3
+    assert f["time_filter"] == {"from": "2025-07-18T12:00", "to": "2025-07-18T14:00"}
+    assert f["parent_analysis_id"] == r["analysis_id"]
+    # the new analysis supports context lookups too
+    assert client.get(f"/api/context/{f['analysis_id']}/0", headers=_auth_headers()).status_code == 200
+
+
+def test_reanalyze_file_upload_keeps_shared_file():
+    import os, app.main as m
+    lines = "\n".join(f'10.0.0.1 - - [18/Jul/2025:{h:02d}:00:00 +0000] "GET /a HTTP/1.1" 200 1' for h in range(10))
+    r = client.post("/api/analyze", files={"file": ("a.log", lines.encode(), "text/plain")}, headers=_auth_headers()).json()
+    f = client.post(f"/api/reanalyze/{r['analysis_id']}", json={"time_from": "2025-07-18T05:00"}, headers=_auth_headers()).json()
+    assert f["parsed"] == 5
+    path = m._analysis_cache[f["analysis_id"]]["tmp_path"]
+    m._evict(r["analysis_id"])
+    assert os.path.exists(path)  # still used by the filtered analysis
+    m._evict(f["analysis_id"])
+    assert not os.path.exists(path)
+
+
+def test_reanalyze_validation():
+    r = client.post("/api/analyze", json={"content": NGINX_MULTI, "log_type": "nginx_access"}, headers=_auth_headers()).json()
+    aid = r["analysis_id"]
+    assert client.post(f"/api/reanalyze/{aid}", json={"time_from": "yesterday"}, headers=_auth_headers()).status_code == 400
+    assert client.post(f"/api/reanalyze/{aid}", json={"time_from": "2025-07-19", "time_to": "2025-07-18"}, headers=_auth_headers()).status_code == 400
+    assert client.post("/api/reanalyze/nope", json={}, headers=_auth_headers()).status_code == 404
+
+
+# --- correlation ordering -------------------------------------------------------
+
+def test_correlate_orders_syslog_by_real_time():
+    access = '1.2.3.4 - - [10/Oct/2023:13:55:40 +0000] "GET /a HTTP/1.1" 500 12 "-" "x"'
+    sys_early = 'Oct 10 13:55:30 host sshd[1]: Failed password for root from 1.1.1.1 port 22 ssh2'
+    sys_late = 'Oct 10 13:55:50 host sshd[1]: Failed password for root from 1.1.1.1 port 22 ssh2'
+    r = client.post("/api/analyze-correlate", json={"files": [
+        {"name": "access", "content": access + "\n" + access},
+        {"name": "auth", "content": sys_early + "\n" + sys_late},
+    ]}, headers=_auth_headers()).json()
+    order = [(e["type"], e["timestamp"]) for e in r["correlation"]["timeline"]]
+    assert order[0] == ("syslog", "2023-10-10T13:55:30")
+    assert order[-1] == ("syslog", "2023-10-10T13:55:50")
+
+
+def test_gzip_upload_is_decompressed():
+    import gzip as gz
+    r = client.post("/api/analyze", files={"file": ("a.log.gz", gz.compress(NGINX_MULTI.encode()), "application/gzip")},
+                    headers=_auth_headers())
+    assert r.status_code == 200
+    assert r.json()["parsed"] == 3
+
+
+def test_corrupt_gzip_upload_is_400():
+    r = client.post("/api/analyze", files={"file": ("a.log.gz", b"\x1f\x8b\x08garbage", "application/gzip")},
+                    headers=_auth_headers())
+    assert r.status_code == 400

@@ -1,8 +1,11 @@
 import asyncio
+import gzip
 import hashlib
 import hmac
+import ipaddress
 import json
 import os
+import re
 import tempfile
 import time
 import uuid
@@ -16,10 +19,11 @@ from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 
 from app.config import (
-    API_KEY, SECRET_KEY, TOKEN_TTL, UPLOAD_CHUNK_SIZE,
-    AUTH_MAX_ATTEMPTS, AUTH_WINDOW_SECONDS, SLOW_THRESHOLD, CRITICAL_THRESHOLD,
+    API_KEY, SECRET_KEY, TOKEN_TTL, UPLOAD_CHUNK_SIZE, MAX_UPLOAD_BYTES, MAX_UPLOAD_MB,
+    AUTH_MAX_ATTEMPTS, AUTH_WINDOW_SECONDS, MAX_CACHED_ANALYSES, TRUSTED_PROXIES,
 )
 from app.analyzers.report import parse_and_analyze, parse_and_analyze_file
+from app.parsers.base import iso_ts
 from app.version import __version__
 
 app = FastAPI(title="LogLens", version=__version__, docs_url=None, redoc_url=None)
@@ -28,8 +32,50 @@ BASE = Path(__file__).resolve().parent.parent
 app.mount("/static", StaticFiles(directory=str(BASE / "static")), name="static")
 templates = Jinja2Templates(directory=str(BASE / "templates"))
 
-# --- analysis context cache (5 min TTL) ---
-_analysis_cache: dict[str, dict] = {}  # id -> {"parser": BaseParser, "report": dict, "ts": float, "tmp_path": str|None}
+
+def _asset_version() -> str:
+    """Short hash of the app's own static files, appended to their URLs so browsers fetch new builds."""
+    h = hashlib.sha256(__version__.encode())
+    for rel in ("js/app.js", "js/charts.js", "js/storage.js", "css/theme.css", "css/app.css"):
+        try:
+            h.update((BASE / "static" / rel).read_bytes())
+        except OSError:
+            pass
+    return h.hexdigest()[:10]
+
+
+ASSET_VERSION = _asset_version()
+
+_TOO_LARGE = f"Upload too large — the limit is {MAX_UPLOAD_MB} MB (LOGS_PORTAL_MAX_UPLOAD_MB)"
+# Multipart framing and form fields add a little on top of the file itself.
+_BODY_LIMIT = MAX_UPLOAD_BYTES + 1024 * 1024
+
+
+@app.middleware("http")
+async def _limit_body_size(request: Request, call_next):
+    """Reject oversized uploads before the body is read (file, paste and batch requests alike)."""
+    if request.method == "POST" and request.url.path.startswith("/api/"):
+        try:
+            length = int(request.headers.get("content-length", "0"))
+        except ValueError:
+            length = 0
+        if length > _BODY_LIMIT:
+            return JSONResponse({"detail": _TOO_LARGE}, status_code=413)
+    return await call_next(request)
+
+
+@app.middleware("http")
+async def _security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "same-origin")
+    return response
+
+# --- analysis context cache (5 min TTL, at most MAX_CACHED_ANALYSES entries) ---
+# id -> {"parser": BaseParser, "ts": float, "tmp_path": str|None, "log_type": str, "skip": list, "th": dict}
+# Process-local: run a single worker (see LOGS_PORTAL_WORKERS) so every request sees the same cache.
+_analysis_cache: dict[str, dict] = {}
 _CACHE_TTL = 300  # 5 minutes
 _CACHE_CLEANUP_INTERVAL = 60
 _last_cache_cleanup: float = time.time()
@@ -43,19 +89,29 @@ def _cleanup_analysis_cache():
     _last_cache_cleanup = now
     expired = [aid for aid, entry in _analysis_cache.items() if now - entry["ts"] > _CACHE_TTL]
     for aid in expired:
-        entry = _analysis_cache.pop(aid)
-        tmp = entry.get("tmp_path")
-        if tmp and os.path.exists(tmp):
-            try:
-                os.unlink(tmp)
-            except OSError:
-                pass
+        _evict(aid)
 
 
-def _cache_analysis(parser, report: dict, tmp_path: str | None = None) -> str:
+def _evict(aid: str) -> None:
+    entry = _analysis_cache.pop(aid, None)
+    tmp = entry and entry.get("tmp_path")
+    # A time-range re-analysis shares its parent's upload; delete the file only when no entry uses it.
+    if tmp and os.path.exists(tmp) and not any(e.get("tmp_path") == tmp for e in _analysis_cache.values()):
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+
+
+def _cache_analysis(parser, report: dict, tmp_path: str | None = None, log_type: str | None = None,
+                    skip: list | None = None, th: dict | None = None) -> str:
     _cleanup_analysis_cache()
+    while len(_analysis_cache) >= max(1, MAX_CACHED_ANALYSES):
+        _evict(min(_analysis_cache, key=lambda k: _analysis_cache[k]["ts"]))
     analysis_id = uuid.uuid4().hex[:16]
-    _analysis_cache[analysis_id] = {"parser": parser, "report": report, "ts": time.time(), "tmp_path": tmp_path}
+    _analysis_cache[analysis_id] = {"parser": parser, "ts": time.time(), "tmp_path": tmp_path,
+                                    "log_type": log_type or report.get("detected_type") or report.get("log_type"),
+                                    "skip": skip or [], "th": th or {}}
     return analysis_id
 
 
@@ -63,9 +119,6 @@ def _cache_analysis(parser, report: dict, tmp_path: str | None = None) -> str:
 _auth_attempts: dict[str, list[float]] = defaultdict(list)
 _last_cleanup: float = time.time()
 _CLEANUP_INTERVAL = 60
-
-_AUTH_RATE_LIMIT = 10
-_AUTH_RATE_WINDOW = 60
 
 
 def _cleanup_rate_limiters():
@@ -81,12 +134,19 @@ def _cleanup_rate_limiters():
 
 
 def _rate_limit_auth(ip: str) -> None:
+    """Refuse an IP that has had AUTH_MAX_ATTEMPTS failed logins within the window.
+    Only failures count (see _record_auth_failure), so signing in again never locks anyone out."""
     _cleanup_rate_limiters()
     now = time.time()
     _auth_attempts[ip] = [t for t in _auth_attempts[ip] if now - t < AUTH_WINDOW_SECONDS]
     if len(_auth_attempts[ip]) >= AUTH_MAX_ATTEMPTS:
-        raise HTTPException(status_code=429, detail="Too many attempts — try again later")
-    _auth_attempts[ip].append(now)
+        wait = int(AUTH_WINDOW_SECONDS - (now - _auth_attempts[ip][0])) + 1
+        raise HTTPException(status_code=429, detail=f"Too many failed attempts — try again in {wait}s",
+                            headers={"Retry-After": str(wait)})
+
+
+def _record_auth_failure(ip: str) -> None:
+    _auth_attempts[ip].append(time.time())
 
 
 def _sign_token(token_id: str, ts: int) -> str:
@@ -109,20 +169,66 @@ def _verify_token(token: str) -> bool:
 
 
 def _require_auth(request: Request) -> str | None:
-    auth = request.headers.get("Authorization", "")
-    if auth.startswith("Bearer ") and _verify_token(auth[7:]):
-        return None
-    cookie = request.cookies.get("loglens_token")
-    if cookie and _verify_token(cookie):
-        return None
-    return "unauthorized"
+    return None if _request_token(request) else "unauthorized"
+
+
+def _is_trusted_proxy(addr: str) -> bool:
+    try:
+        ip = ipaddress.ip_address(addr)
+    except ValueError:
+        return False
+    for net in TRUSTED_PROXIES:
+        try:
+            if ip in ipaddress.ip_network(net, strict=False):
+                return True
+        except ValueError:
+            continue
+    return False
 
 
 def _client_ip(request: Request) -> str:
+    """The caller's address. X-Forwarded-For is used only when the direct peer is a trusted proxy,
+    and then the right-most address not belonging to a trusted proxy wins (the left part is client-supplied)."""
+    peer = request.client.host if request.client else "unknown"
     forwarded = request.headers.get("x-forwarded-for", "")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
-    return request.client.host if request.client else "unknown"
+    if not forwarded or not _is_trusted_proxy(peer):
+        return peer
+    hops = [h.strip() for h in forwarded.split(",") if h.strip()]
+    for hop in reversed(hops):
+        if not _is_trusted_proxy(hop):
+            return hop
+    return hops[0] if hops else peer
+
+
+def _key_matches(given: str) -> bool:
+    # compare_digest only accepts ASCII str; compare bytes so any input is handled.
+    return hmac.compare_digest(given.encode("utf-8"), API_KEY.encode("utf-8"))
+
+
+def _session_response(request: Request) -> JSONResponse:
+    """A fresh signed token, returned in the body and set as the session cookie."""
+    token = _sign_token(uuid.uuid4().hex, int(time.time()))
+    response = JSONResponse({"token": token, "expires_in": TOKEN_TTL})
+    response.set_cookie("loglens_token", token, httponly=True, samesite="strict", max_age=TOKEN_TTL,
+                        secure=request.url.scheme == "https")
+    return response
+
+
+def _token_remaining(token: str) -> int:
+    try:
+        return max(0, TOKEN_TTL - (int(time.time()) - int(token.split(":", 2)[1])))
+    except (ValueError, IndexError):
+        return 0
+
+
+def _request_token(request: Request) -> str | None:
+    auth = request.headers.get("Authorization", "")
+    if auth.startswith("Bearer ") and _verify_token(auth[7:]):
+        return auth[7:]
+    cookie = request.cookies.get("loglens_token")
+    if cookie and _verify_token(cookie):
+        return cookie
+    return None
 
 
 class AuthBody(BaseModel):
@@ -131,7 +237,8 @@ class AuthBody(BaseModel):
 
 @app.get("/", response_class=HTMLResponse)
 async def index(request: Request):
-    return templates.TemplateResponse("index.html", {"request": request})
+    return templates.TemplateResponse("index.html", {"request": request, "version": ASSET_VERSION,
+                                                     "max_upload_mb": MAX_UPLOAD_MB})
 
 
 @app.post("/api/auth")
@@ -139,15 +246,18 @@ async def authenticate(request: Request, body: AuthBody):
     ip = _client_ip(request)
     _rate_limit_auth(ip)
 
-    if not hmac.compare_digest(body.api_key, API_KEY):
+    if not _key_matches(body.api_key):
+        _record_auth_failure(ip)
         raise HTTPException(status_code=401, detail="Invalid API key")
-    ts = int(time.time())
-    token_id = hashlib.sha256(f"{ts}:{body.api_key}".encode()).hexdigest()[:32]
-    token = _sign_token(token_id, ts)
-    response = JSONResponse({"token": token, "expires_in": TOKEN_TTL})
-    secure = request.url.scheme == "https"
-    response.set_cookie("loglens_token", token, httponly=True, samesite="strict", max_age=TOKEN_TTL, secure=secure)
-    return response
+    return _session_response(request)
+
+
+@app.post("/api/refresh")
+async def refresh_session(request: Request):
+    """Swap a still-valid session token for a fresh one (the "Stay signed in" button)."""
+    if not _request_token(request):
+        raise HTTPException(status_code=401, detail="Unauthorized")
+    return _session_response(request)
 
 
 @app.post("/api/logout")
@@ -160,15 +270,9 @@ async def logout(request: Request):
 
 @app.get("/api/session")
 async def check_session(request: Request):
-    cookie = request.cookies.get("loglens_token")
-    if cookie and _verify_token(cookie):
-        try:
-            _, ts_str, _ = cookie.split(":", 2)
-            ts = int(ts_str)
-            remaining = max(0, TOKEN_TTL - (int(time.time()) - ts))
-        except Exception:
-            remaining = 0
-        return JSONResponse({"authenticated": True, "expires_in": remaining})
+    token = _request_token(request)
+    if token:
+        return JSONResponse({"authenticated": True, "expires_in": _token_remaining(token)})
     return JSONResponse({"authenticated": False}, status_code=401)
 
 
@@ -182,24 +286,39 @@ async def analyze(request: Request, file: UploadFile = File(None), log_type: str
     skip = []
     if file:
         tmp_fd, tmp_path = tempfile.mkstemp(suffix=".log", prefix="loglens_")
+        written = 0
         try:
             with os.fdopen(tmp_fd, "wb") as tmp:
                 while True:
                     chunk = await file.read(UPLOAD_CHUNK_SIZE)
                     if not chunk:
                         break
+                    written += len(chunk)
+                    if written > MAX_UPLOAD_BYTES:
+                        raise OverflowError
                     tmp.write(chunk)
+        except OverflowError:
+            os.unlink(tmp_path)
+            raise HTTPException(status_code=413, detail=_TOO_LARGE)
         except Exception:
             if os.path.exists(tmp_path):
                 os.unlink(tmp_path)
             raise HTTPException(status_code=400, detail="Failed to read uploaded file")
+        try:
+            tmp_path = await asyncio.to_thread(_maybe_gunzip, tmp_path)
+        except OverflowError:
+            raise HTTPException(status_code=413, detail=f"Decompressed file is larger than {_GZIP_LIMIT // (1024 * 1024)} MB")
+        except (OSError, EOFError):
+            raise HTTPException(status_code=400, detail="The .gz file is corrupt or truncated")
         skip = [ip.strip() for ip in exclude_ips.split(",") if ip.strip()] if exclude_ips else []
     else:
         try:
             body = await request.json()
         except (json.JSONDecodeError, UnicodeDecodeError):
             raise HTTPException(status_code=400, detail="Invalid JSON body")
-        raw = body.get("content", "")
+        raw = body.get("content", "") or ""
+        if not isinstance(raw, str):
+            raise HTTPException(status_code=400, detail="content must be a string")
         log_type = body.get("log_type", "auto")
         exclude_ips = body.get("exclude_ips", "")
         slow_threshold = body.get("slow_threshold", "")
@@ -222,11 +341,39 @@ async def analyze(request: Request, file: UploadFile = File(None), log_type: str
         if tmp_path and os.path.exists(tmp_path):
             os.unlink(tmp_path)
         return JSONResponse(report)
-    analysis_id = _cache_analysis(parser, report, tmp_path=tmp_path)
+    analysis_id = _cache_analysis(parser, report, tmp_path=tmp_path, log_type=report.get("detected_type"), skip=skip, th=th)
     report["analysis_id"] = analysis_id
     report["slow_threshold"] = parser.slow_threshold
     report["critical_threshold"] = parser.critical_threshold
     return JSONResponse(report)
+
+
+_GZIP_LIMIT = MAX_UPLOAD_BYTES * 10
+
+
+def _maybe_gunzip(path: str) -> str:
+    """If the upload is gzip-compressed, decompress it to a new temp file (bounded) and return that path."""
+    with open(path, "rb") as f:
+        if f.read(2) != b"\x1f\x8b":
+            return path
+    fd, out_path = tempfile.mkstemp(suffix=".log", prefix="loglens_")
+    try:
+        with gzip.open(path, "rb") as src, os.fdopen(fd, "wb") as dst:
+            total = 0
+            while True:
+                chunk = src.read(UPLOAD_CHUNK_SIZE)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > _GZIP_LIMIT:
+                    raise OverflowError
+                dst.write(chunk)
+    except BaseException:
+        os.unlink(out_path)
+        os.unlink(path)
+        raise
+    os.unlink(path)
+    return out_path
 
 
 def _thresholds(slow, critical) -> dict:
@@ -242,6 +389,53 @@ def _thresholds(slow, critical) -> dict:
     return out
 
 
+_MAX_CONTEXT_LINES = 50
+
+
+class ReanalyzeBody(BaseModel):
+    time_from: str = ""
+    time_to: str = ""
+
+
+_TS_INPUT = re.compile(r"^\d{4}-\d{2}-\d{2}(T\d{2}(:\d{2}(:\d{2})?)?)?$")
+
+
+@app.post("/api/reanalyze/{analysis_id}")
+async def reanalyze(analysis_id: str, body: ReanalyzeBody, request: Request):
+    """Re-run a cached analysis restricted to a time window (same log type, exclusions and thresholds)."""
+    if _require_auth(request):
+        raise HTTPException(status_code=401, detail="Unauthorized")
+    time_from = body.time_from.strip().replace(" ", "T")
+    time_to = body.time_to.strip().replace(" ", "T")
+    for v in (time_from, time_to):
+        if v and not _TS_INPUT.match(v):
+            raise HTTPException(status_code=400, detail="Times must look like YYYY-MM-DDTHH:MM")
+    if time_from and time_to and time_from > time_to:
+        raise HTTPException(status_code=400, detail="'From' must be before 'To'")
+    _cleanup_analysis_cache()
+    cached = _analysis_cache.get(analysis_id)
+    if not cached:
+        raise HTTPException(status_code=404, detail="This analysis has expired (kept 5 minutes) — run it again to filter by time")
+    cached["ts"] = time.time()
+    parser = cached["parser"]
+    kw = dict(exclude_ips=cached["skip"] or None, return_parser=True, time_from=time_from or None,
+              time_to=time_to or None, **cached["th"])
+    if cached["tmp_path"]:
+        report, new_parser = await asyncio.to_thread(parse_and_analyze_file, cached["tmp_path"], cached["log_type"], **kw)
+    else:
+        raw = "\n".join(parser._raw_lines)
+        report, new_parser = await asyncio.to_thread(parse_and_analyze, raw, cached["log_type"], **kw)
+    if report.get("error"):
+        return JSONResponse(report)
+    new_id = _cache_analysis(new_parser, report, tmp_path=cached["tmp_path"], log_type=cached["log_type"],
+                             skip=cached["skip"], th=cached["th"])
+    report["analysis_id"] = new_id
+    report["parent_analysis_id"] = analysis_id
+    report["slow_threshold"] = new_parser.slow_threshold
+    report["critical_threshold"] = new_parser.critical_threshold
+    return JSONResponse(report)
+
+
 @app.get("/api/context/{analysis_id}/{entry_idx}")
 async def get_context(analysis_id: str, entry_idx: int, request: Request, before: int = 5, after: int = 5):
     auth_err = _require_auth(request)
@@ -251,6 +445,8 @@ async def get_context(analysis_id: str, entry_idx: int, request: Request, before
     cached = _analysis_cache.get(analysis_id)
     if not cached:
         raise HTTPException(status_code=404, detail="Analysis not found or expired (5 min TTL)")
+    before = max(0, min(before, _MAX_CONTEXT_LINES))
+    after = max(0, min(after, _MAX_CONTEXT_LINES))
     context = cached["parser"].get_context(entry_idx, before=before, after=after)
     if "error" in context:
         raise HTTPException(status_code=400, detail=context["error"])
@@ -303,7 +499,7 @@ async def analyze_batch(request: Request):
         else:
             r, p = item
             if not r.get("error"):
-                aid = _cache_analysis(p, r)
+                aid = _cache_analysis(p, r, log_type=r.get("detected_type"), skip=skip, th=th)
                 r["analysis_id"] = aid
                 r["slow_threshold"] = p.slow_threshold
                 r["critical_threshold"] = p.critical_threshold
@@ -332,6 +528,8 @@ async def analyze_correlate(request: Request):
     if exclude_ips:
         skip = [ip.strip() for ip in exclude_ips.split(",") if ip.strip()]
 
+    th = _thresholds(body.get("slow_threshold", ""), body.get("critical_threshold", ""))
+
     parsed_files = []
     def _parse_correlate():
         results = []
@@ -341,7 +539,7 @@ async def analyze_correlate(request: Request):
             log_type = f.get("log_type", "auto")
             if not content.strip():
                 continue
-            r, p = parse_and_analyze(content, log_type, exclude_ips=skip or None, return_parser=True)
+            r, p = parse_and_analyze(content, log_type, exclude_ips=skip or None, return_parser=True, **th)
             if r.get("error"):
                 continue
             r["filename"] = fname
@@ -366,8 +564,16 @@ async def analyze_correlate(request: Request):
                 "line_num": report.get("_line_numbers", [])[i] if i < len(report.get("_line_numbers", [])) else 0,
             })
 
+    # Syslog lines carry no year: borrow the most common year among the other sources' timestamps.
+    years = defaultdict(int)
     for entry in all_entries:
-        entry["_sort_key"] = entry["timestamp"]
+        ts = str(entry["timestamp"] or "")
+        if len(ts) >= 4 and ts[:4].isdigit():
+            years[ts[:4]] += 1
+    ref_year = max(years, key=years.get) if years else None
+    for entry in all_entries:
+        entry["timestamp"] = iso_ts(entry["timestamp"], ref_year)
+        entry["_sort_key"] = entry["timestamp"] or "9999"  # undated events go last
     all_entries.sort(key=lambda x: x["_sort_key"])
 
     timeline = []

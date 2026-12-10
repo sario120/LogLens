@@ -37,7 +37,10 @@ const LogLensDB = {
   },
 
   async saveReport(report, label) {
-    const id = 'r_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
+    // Alpine hands us a reactive Proxy, which IndexedDB cannot clone; store a plain copy.
+    report = JSON.parse(JSON.stringify(report));
+    // Keyed by the analysis id so the page's #report=<analysis_id> link reopens this exact record.
+    const id = report.analysis_id || ('r_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8));
     const record = {
       id,
       timestamp: Date.now(),
@@ -65,9 +68,23 @@ const LogLensDB = {
 
   async getReport(id) {
     const store = await this._tx(this.STORE_REPORTS, 'readonly');
-    return new Promise((resolve, reject) => {
+    const direct = await new Promise((resolve, reject) => {
       const req = store.get(id);
       req.onsuccess = () => resolve(req.result || null);
+      req.onerror = (e) => reject(e.target.error);
+    });
+    if (direct) return direct;
+    // Reports saved before records were keyed by analysis id: look the id up inside the report.
+    const all = await this._tx(this.STORE_REPORTS, 'readonly');
+    return new Promise((resolve, reject) => {
+      const req = all.openCursor();
+      req.onsuccess = (e) => {
+        const cursor = e.target.result;
+        if (!cursor) { resolve(null); return; }
+        const fr = cursor.value.full_report;
+        if (fr && fr.analysis_id === id) { resolve(cursor.value); return; }
+        cursor.continue();
+      };
       req.onerror = (e) => reject(e.target.error);
     });
   },

@@ -87,3 +87,14 @@ def test_whitespace_only():
     parser = NginxAccessParser()
     report = parser.parse("   \n  \n  ")
     assert report["parsed"] == 0
+
+
+def test_iso_ts_and_time_window():
+    from app.parsers.base import iso_ts, in_time_window
+    assert iso_ts("2024-01-02 03:04:05") == "2024-01-02T03:04:05"
+    assert iso_ts("Jan  2 03:04:05", 2023) == "2023-01-02T03:04:05"
+    assert iso_ts("") == ""
+    assert in_time_window("2024-01-02T13:59:59", "2024-01-02T13:00", "2024-01-02T13:00") is False
+    assert in_time_window("2024-01-02T13:00:59", "2024-01-02T13:00", "2024-01-02T13:00") is True
+    assert in_time_window("Jan  2 13:30:00", "2024-01-02T13:00", "2024-01-02T14:00") is True
+    assert in_time_window(None, "2024-01-02", None) is False

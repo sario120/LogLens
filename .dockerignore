@@ -1,12 +1,27 @@
+# Only the app, templates, static files and requirements belong in the image.
+.git
+.github
+.env
+.env.*
+!.env.example
+venv
+.venv
 node_modules
 package.json
 package-lock.json
 tailwind.config.js
 static/css/tailwind-input.css
-.git
-.env
-venv
+tests
+docs
+screenshots
 data
 __pycache__
 *.pyc
 .pytest_cache
+.coverage
+htmlcov
+# Sample and local log files
+*.log
+*.log.gz
+psql16_logs
+remote_logs.txt

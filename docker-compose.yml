@@ -10,8 +10,15 @@ services:
       - LOGS_PORTAL_SECRET=${LOGS_PORTAL_SECRET:-change-this-in-production}
       - LOGS_PORTAL_HOST=0.0.0.0
       - LOGS_PORTAL_PORT=8600
+      # Keep at 1: analyses and the login limiter live in process memory.
+      - LOGS_PORTAL_WORKERS=1
+      - LOGS_PORTAL_MAX_UPLOAD_MB=${LOGS_PORTAL_MAX_UPLOAD_MB:-500}
+      - LOGS_PORTAL_MAX_CACHED_ANALYSES=${LOGS_PORTAL_MAX_CACHED_ANALYSES:-8}
+      # Set to your reverse proxy's address (IP or CIDR) if one sits in front of LogLens.
+      - LOGS_PORTAL_TRUSTED_PROXIES=${LOGS_PORTAL_TRUSTED_PROXIES:-}
     deploy:
       resources:
         limits:
-          memory: 256M
-          cpus: "0.5"
+          # Large files: up to 200k parsed entries per analysis are held in memory.
+          memory: 1G
+          cpus: "1.0"
