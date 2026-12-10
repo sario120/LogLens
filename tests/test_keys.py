@@ -118,3 +118,38 @@ def test_sign_ins_are_logged(keys, caplog):
     text = caplog.text
     assert "Sign-in as 'alice'" in text and "Failed sign-in" in text
     assert keys["alice"] not in text
+
+
+# --- sign-in feedback ---------------------------------------------------------
+
+def test_failed_sign_in_reports_attempts_left(keys):
+    from app.config import AUTH_MAX_ATTEMPTS
+    c = TestClient(main.app)
+    r = c.post("/api/auth", json={"api_key": "nope"})
+    assert r.status_code == 401
+    assert r.headers["X-Auth-Attempts-Left"] == str(AUTH_MAX_ATTEMPTS - 1)
+    assert "attempt" in r.json()["detail"]
+
+
+def test_last_failed_attempt_announces_pause(keys):
+    from app.config import AUTH_MAX_ATTEMPTS, AUTH_WINDOW_SECONDS
+    c = TestClient(main.app)
+    for _ in range(AUTH_MAX_ATTEMPTS - 1):
+        c.post("/api/auth", json={"api_key": "nope"})
+    r = c.post("/api/auth", json={"api_key": "nope"})
+    assert r.status_code == 401
+    assert r.headers["X-Auth-Attempts-Left"] == "0"
+    assert r.headers["Retry-After"] == str(AUTH_WINDOW_SECONDS)
+    assert "paused" in r.json()["detail"]
+    locked = c.post("/api/auth", json={"api_key": keys["alice"]})
+    assert locked.status_code == 429 and locked.headers["X-Auth-Attempts-Left"] == "0"
+
+
+def test_pasted_key_with_whitespace_signs_in(keys):
+    r = TestClient(main.app).post("/api/auth", json={"api_key": f"  {keys['alice']}\n"})
+    assert r.status_code == 200 and r.json()["key_name"] == "alice"
+
+
+def test_health_is_public():
+    r = TestClient(main.app).get("/api/health")
+    assert r.status_code == 200 and r.json()["status"] == "ok" and r.json()["version"]

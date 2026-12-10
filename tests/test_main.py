@@ -29,7 +29,7 @@ def _auth_headers():
 
 def test_sign_verify_token():
     ts = int(time.time())
-    token = _sign_token("test_id", ts)
+    token = _sign_token(f"{next(iter(API_KEYS))}~test_id", ts)
     assert _verify_token(token) is True
 
 

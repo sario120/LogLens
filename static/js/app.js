@@ -36,22 +36,42 @@ document.addEventListener('alpine:init', () => {
         return true;
       } catch (e) { return false; }
     },
-    async login(apiKey) {
-      const res = await fetch('/api/auth', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({api_key: apiKey})
-      });
+    signedInAs: '',      // set for a moment between a successful sign-in and showing the app
+    async login(apiKey, { pauseMs = 0 } = {}) {
+      let res;
+      try {
+        res = await fetch('/api/auth', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({api_key: (apiKey || '').trim()})
+        });
+      } catch (e) {
+        const err = new Error("Can't reach LogLens. Check your connection and try again.");
+        err.network = true;
+        throw err;
+      }
       if (!res.ok) {
         let msg = 'Invalid access key';
         try { const d = await res.json(); msg = d.detail || msg; } catch(_) {}
-        throw new Error(msg);
+        const err = new Error(msg);
+        err.status = res.status;
+        const left = res.headers.get('X-Auth-Attempts-Left');
+        err.attemptsLeft = left == null ? null : parseInt(left, 10);
+        const retry = parseInt(res.headers.get('Retry-After') || '', 10);
+        err.retryAfter = Number.isFinite(retry) ? retry : null;
+        throw err;
       }
       const data = await res.json();
       this.token = data.token;
       this.keyName = data.key_name || '';
-      this.loggedIn = true;
       this.expiredNotice = '';
+      try { localStorage.setItem('loglens_last_key_name', this.keyName); } catch (_) {}
+      if (pauseMs > 0) {
+        this.signedInAs = this.keyName || 'you';
+        await new Promise(r => setTimeout(r, pauseMs));
+        this.signedInAs = '';
+      }
+      this.loggedIn = true;
       this._startClock(data.expires_in);
     },
     async checkSession() {
@@ -79,6 +99,122 @@ document.addEventListener('alpine:init', () => {
       clearInterval(this._timer); this.secondsLeft = null;
     },
   });
+
+  // Sign-in screen: form state, lockout countdown, greeting, server status and the live preview.
+  Alpine.data('loginPage', () => ({
+    apiKey: '', loginError: '', loading: false, showKey: false, capsOn: false,
+    attemptsLeft: null, lockUntil: 0, lockLeft: 0, lastName: '', server: 'checking', serverVersion: '',
+    previewLines: [], previewBars: [], previewStats: { req: 0, err: 0, slow: 0 },
+    _timers: [],
+    get reducedMotion() { return window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches; },
+    get locked() { return this.lockLeft > 0; },
+    get lockText() { const s = this.lockLeft; return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); },
+    get greeting() {
+      const h = new Date().getHours();
+      return h < 5 ? 'Working late' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
+    },
+    get canSubmit() { return !this.loading && !this.locked && this.apiKey.trim().length > 0; },
+    init() {
+      try { this.lastName = localStorage.getItem('loglens_last_key_name') || ''; } catch (_) {}
+      try { this.lockUntil = parseInt(localStorage.getItem('loglens_lock_until') || '0', 10) || 0; } catch (_) {}
+      this._tickLock();
+      this._timers.push(setInterval(() => this._tickLock(), 1000));
+      this.checkServer();
+      this._seedPreview();
+      if (!this.reducedMotion) this._timers.push(setInterval(() => this._stepPreview(), 1400));
+      // Mouse-following highlight on the card.
+      this.$el.addEventListener('pointermove', (e) => {
+        const card = this.$refs.card; if (!card) return;
+        const r = card.getBoundingClientRect();
+        card.style.setProperty('--mx', (e.clientX - r.left) + 'px');
+        card.style.setProperty('--my', (e.clientY - r.top) + 'px');
+      });
+      this.$watch('$store.auth.loggedIn', (v) => { if (!v) { this.$nextTick(() => this.$refs.keyInput && this.$refs.keyInput.focus()); } });
+    },
+    destroy() { this._timers.forEach(clearInterval); },
+    async checkServer() {
+      try {
+        const r = await fetch('/api/health', { cache: 'no-store' });
+        const d = await r.json();
+        this.server = r.ok ? 'online' : 'offline';
+        this.serverVersion = d.version || '';
+      } catch (_) { this.server = 'offline'; }
+    },
+    _tickLock() {
+      this.lockLeft = Math.max(0, Math.ceil((this.lockUntil - Date.now()) / 1000));
+      if (!this.lockLeft && this.lockUntil) {
+        this.lockUntil = 0; this.attemptsLeft = null; this.loginError = ''; this.apiKey = '';
+        try { localStorage.removeItem('loglens_lock_until'); } catch (_) {}
+        // The field was disabled during the pause, so it lost focus: give it back.
+        this.$nextTick(() => this.$refs.keyInput && this.$refs.keyInput.focus());
+      }
+    },
+    forgetName() {
+      this.lastName = '';
+      try { localStorage.removeItem('loglens_last_key_name'); } catch (_) {}
+      this.$refs.keyInput && this.$refs.keyInput.focus();
+    },
+    onPaste() {
+      // Keys copied from chat or a terminal often carry spaces or a newline.
+      this.$nextTick(() => { this.apiKey = this.apiKey.trim(); });
+    },
+    trackCaps(e) { this.capsOn = !!(e.getModifierState && e.getModifierState('CapsLock')); },
+    async submit() {
+      if (!this.canSubmit) return;
+      this.loginError = ''; this.loading = true;
+      try {
+        await this.$store.auth.login(this.apiKey, { pauseMs: this.reducedMotion ? 0 : 700 });
+        this.apiKey = ''; this.capsOn = false; this.attemptsLeft = null; this.showKey = false;
+        this.lastName = this.$store.auth.keyName;
+        if (this.server !== 'online') this.server = 'online';
+      } catch (e) {
+        this.loginError = e.message;
+        this.attemptsLeft = e.attemptsLeft;
+        if (e.network) this.server = 'offline';
+        if (e.retryAfter && (e.status === 429 || e.attemptsLeft === 0)) {
+          this.lockUntil = Date.now() + e.retryAfter * 1000;
+          try { localStorage.setItem('loglens_lock_until', String(this.lockUntil)); } catch (_) {}
+          this._tickLock();
+        }
+        this.$nextTick(() => { const i = this.$refs.keyInput; if (i && !this.locked) { i.focus(); i.select(); } });
+      } finally {
+        this.loading = false;
+      }
+    },
+    // --- decorative live preview (sample data, not real logs) ---
+    _sample() {
+      const paths = ['/api/orders', '/api/users/42', '/login', '/static/app.js', '/api/search?q=log', '/health', '/api/reports', '/checkout'];
+      const methods = ['GET', 'GET', 'GET', 'POST', 'GET', 'PUT'];
+      const roll = Math.random();
+      const status = roll < 0.07 ? 500 : roll < 0.14 ? 404 : roll < 0.18 ? 429 : roll < 0.3 ? 304 : 200;
+      const ms = status >= 500 ? 2000 + Math.round(Math.random() * 9000) : Math.round(20 + Math.random() * (Math.random() < 0.1 ? 4000 : 400));
+      const now = new Date();
+      return {
+        id: Math.random().toString(36).slice(2),
+        time: now.toTimeString().slice(0, 8),
+        method: methods[Math.floor(Math.random() * methods.length)],
+        path: paths[Math.floor(Math.random() * paths.length)],
+        status, ms,
+        level: status >= 500 ? 'err' : status >= 400 ? 'warn' : ms > 1500 ? 'slow' : 'ok',
+      };
+    },
+    _seedPreview() {
+      this.previewLines = Array.from({ length: 6 }, () => this._sample());
+      this.previewBars = Array.from({ length: 24 }, (_, i) => 25 + Math.round(Math.abs(Math.sin(i / 3.2)) * 55 + Math.random() * 20));
+      this.previewStats = { req: 12480, err: 37, slow: 9 };
+    },
+    _stepPreview() {
+      if (document.hidden || this.$store.auth.loggedIn) return;
+      const line = this._sample();
+      this.previewLines = [...this.previewLines.slice(-5), line];
+      this.previewBars = [...this.previewBars.slice(1), 25 + Math.round(Math.random() * 70)];
+      this.previewStats = {
+        req: this.previewStats.req + 40 + Math.round(Math.random() * 60),
+        err: this.previewStats.err + (line.level === 'err' ? 1 : 0),
+        slow: this.previewStats.slow + (line.level === 'slow' ? 1 : 0),
+      };
+    },
+  }));
 
   Alpine.store('theme', {
     dark: localStorage.getItem('theme') !== 'light',

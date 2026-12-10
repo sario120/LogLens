@@ -15,7 +15,7 @@ USER loglens
 EXPOSE 8600
 
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 \
-  CMD curl -fsS http://localhost:8600/ -o /dev/null || exit 1
+  CMD curl -fsS http://localhost:8600/api/health -o /dev/null || exit 1
 
 # Analyses, the context cache and the login rate limiter are kept in process memory,
 # so a single worker keeps every request on the same state.

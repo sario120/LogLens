@@ -146,7 +146,7 @@ def _rate_limit_auth(ip: str) -> None:
     if len(_auth_attempts[ip]) >= AUTH_MAX_ATTEMPTS:
         wait = int(AUTH_WINDOW_SECONDS - (now - _auth_attempts[ip][0])) + 1
         raise HTTPException(status_code=429, detail=f"Too many failed attempts — try again in {wait}s",
-                            headers={"Retry-After": str(wait)})
+                            headers={"Retry-After": str(wait), "X-Auth-Attempts-Left": "0"})
 
 
 def _record_auth_failure(ip: str) -> None:
@@ -261,7 +261,9 @@ class AuthBody(BaseModel):
 @app.get("/", response_class=HTMLResponse)
 async def index(request: Request):
     return templates.TemplateResponse("index.html", {"request": request, "version": ASSET_VERSION,
-                                                     "max_upload_mb": MAX_UPLOAD_MB})
+                                                     "max_upload_mb": MAX_UPLOAD_MB,
+                                                     "session_minutes": max(1, TOKEN_TTL // 60),
+                                                     "auth_window_seconds": AUTH_WINDOW_SECONDS})
 
 
 @app.post("/api/auth")
@@ -269,11 +271,24 @@ async def authenticate(request: Request, body: AuthBody):
     ip = _client_ip(request)
     _rate_limit_auth(ip)
 
-    key_name = _match_key(body.api_key)
+    key_name = _match_key(body.api_key.strip())
     if key_name is None:
         _record_auth_failure(ip)
         auth_log.warning("Failed sign-in from %s", ip)
-        raise HTTPException(status_code=401, detail="Invalid access key")
+        left = max(0, AUTH_MAX_ATTEMPTS - len(_auth_attempts[ip]))
+        if AUTH_WINDOW_SECONDS % 60 == 0:
+            n, unit = AUTH_WINDOW_SECONDS // 60, "minute"
+        else:
+            n, unit = AUTH_WINDOW_SECONDS, "second"
+        if left:
+            detail = (f"Invalid access key. {left} attempt{'s' if left != 1 else ''} left "
+                      f"before a {n}-{unit} pause.")
+        else:
+            detail = f"Invalid access key. Sign-in is paused for {n} {unit}{'s' if n != 1 else ''}."
+        headers = {"X-Auth-Attempts-Left": str(left)}
+        if not left:
+            headers["Retry-After"] = str(AUTH_WINDOW_SECONDS)
+        raise HTTPException(status_code=401, detail=detail, headers=headers)
     auth_log.info("Sign-in as %r from %s", key_name, ip)
     return _session_response(request, key_name)
 
@@ -293,6 +308,12 @@ async def logout(request: Request):
     secure = request.url.scheme == "https"
     response.delete_cookie("loglens_token", secure=secure)
     return response
+
+
+@app.get("/api/health")
+async def health():
+    """Unauthenticated liveness check (used by the sign-in page and container health checks)."""
+    return {"status": "ok", "version": __version__}
 
 
 @app.get("/api/session")
