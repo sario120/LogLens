@@ -1,4 +1,5 @@
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -7,7 +8,53 @@ from dotenv import load_dotenv
 load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 
 # --- Auth ---
-API_KEY = os.getenv("LOGS_PORTAL_API_KEY", "changeme")
+KEY_NAME_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
+DEFAULT_KEY_NAME = "default"
+_PLACEHOLDER_KEYS = {"changeme", "your-secure-api-key-here"}
+
+
+def parse_api_keys(single: str | None, multi: str | None) -> dict[str, str]:
+    """Login keys by name.
+
+    `multi` is "name:key,name:key" (LOGS_PORTAL_API_KEYS); `single` (LOGS_PORTAL_API_KEY) is an
+    unnamed key that signs in as "default". Raises ValueError on a malformed or ambiguous list.
+    """
+    keys: dict[str, str] = {}
+    if single and single.strip():
+        keys[DEFAULT_KEY_NAME] = single.strip()
+    for item in (multi or "").split(","):
+        item = item.strip()
+        if not item:
+            continue
+        name, sep, key = item.partition(":")
+        name, key = name.strip(), key.strip()
+        if not sep or not key:
+            raise ValueError(f"entry {name or item!r} must look like name:key")
+        if not KEY_NAME_RE.match(name):
+            raise ValueError(f"key name {name!r} may only use letters, digits, '_', '.' or '-' (max 64)")
+        if name in keys:
+            raise ValueError(f"key name {name!r} is used more than once"
+                             + (" (LOGS_PORTAL_API_KEY already signs in as 'default')" if name == DEFAULT_KEY_NAME else ""))
+        if key in keys.values():
+            raise ValueError(f"key for {name!r} is the same as another key")
+        keys[name] = key
+    placeholder = [n for n, k in keys.items() if k in _PLACEHOLDER_KEYS]
+    if placeholder:
+        raise ValueError(f"key(s) {', '.join(placeholder)} still use a placeholder value")
+    return keys
+
+
+try:
+    API_KEYS = parse_api_keys(os.getenv("LOGS_PORTAL_API_KEY"), os.getenv("LOGS_PORTAL_API_KEYS"))
+except ValueError as exc:
+    print(f"[FATAL] Invalid login keys: {exc}", file=sys.stderr)
+    sys.exit(1)
+if not API_KEYS:
+    print("[FATAL] Refusing to start — set LOGS_PORTAL_API_KEYS (name:key,...) or LOGS_PORTAL_API_KEY", file=sys.stderr)
+    sys.exit(1)
+# The first configured key; kept for callers that need a single one.
+API_KEY = next(iter(API_KEYS.values()))
+
 SECRET_KEY = os.getenv("LOGS_PORTAL_SECRET", "internal-portal-secret-change-in-prod")
 
 # --- Server ---
@@ -50,7 +97,6 @@ MAX_STORED_ENTRIES = int(os.getenv("LOGS_PORTAL_MAX_STORED_ENTRIES", "200000"))
 MAX_CACHED_ANALYSES = int(os.getenv("LOGS_PORTAL_MAX_CACHED_ANALYSES", "8"))
 
 _INSECURE_DEFAULTS = {
-    "LOGS_PORTAL_API_KEY": "changeme",
     "LOGS_PORTAL_SECRET": "internal-portal-secret-change-in-prod",
 }
 _insecure = []

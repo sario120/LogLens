@@ -81,15 +81,15 @@ git clone https://github.com/sario120/LogLens.git
 cd LogLens
 cp .env.example .env
 
-# Generate a secure secret
-python3 -c "import secrets; print(secrets.token_urlsafe(48))"
-# Paste the output as both LOGS_PORTAL_API_KEY and LOGS_PORTAL_SECRET in .env
+# Generate random values (run once per key, and once for the secret)
+python3 -c "import secrets; print(secrets.token_urlsafe(32))"
+# In .env set LOGS_PORTAL_API_KEYS=alice:<key>,ops-team:<key> and LOGS_PORTAL_SECRET=<secret>
 
 # Start
 docker compose up -d --build
 ```
 
-Open **http://localhost:8600** — enter the API key from your `.env` to log in.
+Open **http://localhost:8600** and sign in with one of the keys from your `.env`.
 
 ### Local (venv)
 
@@ -110,7 +110,8 @@ All settings are controlled via environment variables. See [`.env.example`](.env
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `LOGS_PORTAL_API_KEY` | *(required)* | API key for browser login |
+| `LOGS_PORTAL_API_KEYS` | *(one of these two is required)* | Named login keys: `name:key,name:key` (one per person or team) |
+| `LOGS_PORTAL_API_KEY` | *(optional)* | Single login key; signs in as `default`. Can be combined with `LOGS_PORTAL_API_KEYS` |
 | `LOGS_PORTAL_SECRET` | *(required)* | HMAC signing secret for session tokens |
 | `LOGS_PORTAL_HOST` | `0.0.0.0` | Bind address |
 | `LOGS_PORTAL_PORT` | `8600` | Listen port |
@@ -127,7 +128,20 @@ All settings are controlled via environment variables. See [`.env.example`](.env
 | `LOGS_PORTAL_MAX_STORED_ENTRIES` | `200000` | Max entry objects held in memory per analysis |
 | `LOGS_PORTAL_MAX_CACHED_ANALYSES` | `8` | Analyses kept for context lookups and time filtering (5-minute TTL, oldest dropped first) |
 
-The server **will not start** if `LOGS_PORTAL_API_KEY` or `LOGS_PORTAL_SECRET` are missing or left at their default values.
+The server **will not start** if no login key is set, if `LOGS_PORTAL_SECRET` is missing or left at its default, or if the key list is malformed (a repeated name or key, a name with other characters, or a placeholder value).
+
+### Login keys
+
+Give each person or team their own key so access can be traced and revoked one at a time:
+
+```
+LOGS_PORTAL_API_KEYS=alice:3vQ...,bob:Xk9...,ops-team:p2L...
+```
+
+- Every key gives the same access; the name is only for identification.
+- The signed-in name is shown in the header and logged on every sign-in (`Sign-in as 'alice' from 10.0.0.5`); failed attempts are logged with the client address.
+- To revoke a key, remove its entry and restart. Sessions already opened with it stop working at once, because each session token records the key it came from.
+- Existing setups with only `LOGS_PORTAL_API_KEY` keep working; that key signs in as `default`.
 
 ## Security
 

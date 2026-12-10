@@ -6,7 +6,9 @@ services:
     ports:
       - "8600:8600"
     environment:
-      - LOGS_PORTAL_API_KEY=${LOGS_PORTAL_API_KEY:-changeme}
+      # Named login keys "name:key,name:key"; the single LOGS_PORTAL_API_KEY still works and signs in as "default".
+      - LOGS_PORTAL_API_KEYS=${LOGS_PORTAL_API_KEYS:-}
+      - LOGS_PORTAL_API_KEY=${LOGS_PORTAL_API_KEY:-}
       - LOGS_PORTAL_SECRET=${LOGS_PORTAL_SECRET:-change-this-in-production}
       - LOGS_PORTAL_HOST=0.0.0.0
       - LOGS_PORTAL_PORT=8600

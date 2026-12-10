@@ -5,7 +5,7 @@ import time
 from fastapi.testclient import TestClient
 
 from app.main import app, _sign_token, _verify_token, _rate_limit_auth, _make_entry_summary, _client_ip
-from app.config import API_KEY, SECRET_KEY, TOKEN_TTL
+from app.config import API_KEY, API_KEYS, SECRET_KEY, TOKEN_TTL
 
 client = TestClient(app)
 
@@ -20,7 +20,7 @@ NGINX_MULTI = '\n'.join([
 def _get_token():
     ts = int(time.time())
     token_id = hashlib.sha256(f"{ts}:{API_KEY}".encode()).hexdigest()[:32]
-    return _sign_token(token_id, ts)
+    return _sign_token(f"{next(iter(API_KEYS))}~{token_id}", ts)
 
 
 def _auth_headers():

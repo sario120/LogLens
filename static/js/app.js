@@ -3,6 +3,7 @@ document.addEventListener('alpine:init', () => {
   Alpine.store('auth', {
     token: null,
     loggedIn: false,
+    keyName: '',         // name of the login key this session belongs to
     expiresAt: 0,        // ms epoch when the session token stops working
     secondsLeft: null,   // updated every second while signed in
     expiredNotice: '',   // shown on the sign-in screen after a session runs out
@@ -42,12 +43,13 @@ document.addEventListener('alpine:init', () => {
         body: JSON.stringify({api_key: apiKey})
       });
       if (!res.ok) {
-        let msg = 'Invalid key';
+        let msg = 'Invalid access key';
         try { const d = await res.json(); msg = d.detail || msg; } catch(_) {}
         throw new Error(msg);
       }
       const data = await res.json();
       this.token = data.token;
+      this.keyName = data.key_name || '';
       this.loggedIn = true;
       this.expiredNotice = '';
       this._startClock(data.expires_in);
@@ -58,6 +60,7 @@ document.addEventListener('alpine:init', () => {
         if (res.ok) {
           const data = await res.json();
           this.token = data.token || null;
+          this.keyName = data.key_name || '';
           this.loggedIn = true;
           this._startClock(data.expires_in);
           return true;
@@ -72,7 +75,7 @@ document.addEventListener('alpine:init', () => {
     },
     async logout() {
       try { await fetch('/api/logout', {method:'POST', headers:{'Authorization':'Bearer '+this.token}}); } catch(e) {}
-      this.token = null; this.loggedIn = false;
+      this.token = null; this.loggedIn = false; this.keyName = '';
       clearInterval(this._timer); this.secondsLeft = null;
     },
   });

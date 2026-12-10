@@ -14,6 +14,7 @@ jobs:
     env:
       # Throwaway values: config.py refuses to start without non-default ones.
       LOGS_PORTAL_API_KEY: ci-test-key
+      LOGS_PORTAL_API_KEYS: ci-team:ci-team-key
       LOGS_PORTAL_SECRET: ci-test-secret
     steps:
       - uses: actions/checkout@v4

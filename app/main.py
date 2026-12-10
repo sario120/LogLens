@@ -4,6 +4,7 @@ import hashlib
 import hmac
 import ipaddress
 import json
+import logging
 import os
 import re
 import tempfile
@@ -19,12 +20,15 @@ from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 
 from app.config import (
-    API_KEY, SECRET_KEY, TOKEN_TTL, UPLOAD_CHUNK_SIZE, MAX_UPLOAD_BYTES, MAX_UPLOAD_MB,
-    AUTH_MAX_ATTEMPTS, AUTH_WINDOW_SECONDS, MAX_CACHED_ANALYSES, TRUSTED_PROXIES,
+    API_KEYS, SECRET_KEY, TOKEN_TTL, UPLOAD_CHUNK_SIZE, MAX_UPLOAD_BYTES, MAX_UPLOAD_MB,
+    AUTH_MAX_ATTEMPTS, AUTH_WINDOW_SECONDS, MAX_CACHED_ANALYSES, TRUSTED_PROXIES, DEFAULT_KEY_NAME,
 )
 from app.analyzers.report import parse_and_analyze, parse_and_analyze_file
 from app.parsers.base import iso_ts
 from app.version import __version__
+
+# A child of uvicorn's logger, so sign-in events reach the server log without extra setup.
+auth_log = logging.getLogger("uvicorn.error.auth")
 
 app = FastAPI(title="LogLens", version=__version__, docs_url=None, redoc_url=None)
 
@@ -155,6 +159,12 @@ def _sign_token(token_id: str, ts: int) -> str:
     return f"{payload}:{sig}"
 
 
+def _token_key_name(token: str) -> str:
+    """Name of the login key a token was issued for ("name~id"); tokens without one belong to "default"."""
+    token_id = token.split(":", 1)[0]
+    return token_id.split("~", 1)[0] if "~" in token_id else DEFAULT_KEY_NAME
+
+
 def _verify_token(token: str) -> bool:
     try:
         token_id, ts_str, sig = token.split(":", 2)
@@ -163,7 +173,10 @@ def _verify_token(token: str) -> bool:
             return False
         expected_payload = f"{token_id}:{ts_str}"
         expected = hmac.new(SECRET_KEY.encode(), expected_payload.encode(), hashlib.sha256).hexdigest()
-        return hmac.compare_digest(sig, expected)
+        if not hmac.compare_digest(sig, expected):
+            return False
+        # A key removed from the configuration ends its sessions at the next restart.
+        return _token_key_name(token) in API_KEYS
     except (ValueError, KeyError):
         return False
 
@@ -200,15 +213,25 @@ def _client_ip(request: Request) -> str:
     return hops[0] if hops else peer
 
 
+def _match_key(given: str) -> str | None:
+    """Name of the configured key equal to `given`, or None. Every key is compared, so timing
+    does not reveal which one (or how many) exist."""
+    given_b = given.encode("utf-8")  # compare_digest only accepts ASCII str; bytes handle any input
+    found = None
+    for name, key in API_KEYS.items():
+        if hmac.compare_digest(given_b, key.encode("utf-8")):
+            found = name
+    return found
+
+
 def _key_matches(given: str) -> bool:
-    # compare_digest only accepts ASCII str; compare bytes so any input is handled.
-    return hmac.compare_digest(given.encode("utf-8"), API_KEY.encode("utf-8"))
+    return _match_key(given) is not None
 
 
-def _session_response(request: Request) -> JSONResponse:
-    """A fresh signed token, returned in the body and set as the session cookie."""
-    token = _sign_token(uuid.uuid4().hex, int(time.time()))
-    response = JSONResponse({"token": token, "expires_in": TOKEN_TTL})
+def _session_response(request: Request, key_name: str) -> JSONResponse:
+    """A fresh signed token for `key_name`, returned in the body and set as the session cookie."""
+    token = _sign_token(f"{key_name}~{uuid.uuid4().hex}", int(time.time()))
+    response = JSONResponse({"token": token, "expires_in": TOKEN_TTL, "key_name": key_name})
     response.set_cookie("loglens_token", token, httponly=True, samesite="strict", max_age=TOKEN_TTL,
                         secure=request.url.scheme == "https")
     return response
@@ -246,18 +269,22 @@ async def authenticate(request: Request, body: AuthBody):
     ip = _client_ip(request)
     _rate_limit_auth(ip)
 
-    if not _key_matches(body.api_key):
+    key_name = _match_key(body.api_key)
+    if key_name is None:
         _record_auth_failure(ip)
-        raise HTTPException(status_code=401, detail="Invalid API key")
-    return _session_response(request)
+        auth_log.warning("Failed sign-in from %s", ip)
+        raise HTTPException(status_code=401, detail="Invalid access key")
+    auth_log.info("Sign-in as %r from %s", key_name, ip)
+    return _session_response(request, key_name)
 
 
 @app.post("/api/refresh")
 async def refresh_session(request: Request):
     """Swap a still-valid session token for a fresh one (the "Stay signed in" button)."""
-    if not _request_token(request):
+    token = _request_token(request)
+    if not token:
         raise HTTPException(status_code=401, detail="Unauthorized")
-    return _session_response(request)
+    return _session_response(request, _token_key_name(token))
 
 
 @app.post("/api/logout")
@@ -272,7 +299,8 @@ async def logout(request: Request):
 async def check_session(request: Request):
     token = _request_token(request)
     if token:
-        return JSONResponse({"authenticated": True, "expires_in": _token_remaining(token)})
+        return JSONResponse({"authenticated": True, "expires_in": _token_remaining(token),
+                             "key_name": _token_key_name(token)})
     return JSONResponse({"authenticated": False}, status_code=401)
 
 

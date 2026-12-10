@@ -187,3 +187,90 @@
 .export-light img[data-chart-replaced]{background:#ffffff}
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border-width:0}
 .sr-only:focus,.sr-only.focus\:not-sr-only:focus{position:fixed;width:auto;height:auto;padding:0.5rem 1rem;margin:0.5rem;overflow:visible;clip:auto;white-space:normal;z-index:999;top:0.5rem;left:0.5rem;background:var(--c-accent-mid);color:white;border-radius:0.5rem;font-size:0.875rem;font-weight:600;}
+
+/* ─── Sign-in screen: glass card over soft colour fields, neumorphic controls ─── */
+:root {
+  --login-bg: linear-gradient(145deg, #e9edf5 0%, #f3f0e8 55%, #e6eef4 100%);
+  --login-orb-a: #f2cf5b; --login-orb-b: #7cc4e4; --login-orb-c: #b9a7f0;
+  --glass-bg: rgba(255,255,255,0.58);
+  --glass-border: rgba(255,255,255,0.75);
+  --glass-edge: rgba(15,23,42,0.06);
+  --glass-shadow: 0 24px 60px -18px rgba(30,41,59,0.28), 0 2px 6px rgba(30,41,59,0.06);
+  --neu-base: #eef1f6;
+  --neu-light: rgba(255,255,255,0.95);
+  --neu-dark: rgba(163,177,198,0.55);
+  --neu-field-border: rgba(148,163,184,0.45);
+  --login-grid: rgba(15,23,42,0.035);
+}
+[data-theme="dark"] {
+  --login-bg: linear-gradient(150deg, #061a2b 0%, #082f49 50%, #0b2238 100%);
+  --login-orb-a: #d4af37; --login-orb-b: #0e7490; --login-orb-c: #4c3d8f;
+  --glass-bg: rgba(15,38,60,0.46);
+  --glass-border: rgba(255,255,255,0.12);
+  --glass-edge: rgba(0,0,0,0.25);
+  --glass-shadow: 0 30px 70px -20px rgba(0,0,0,0.65), 0 2px 8px rgba(0,0,0,0.3);
+  --neu-base: #0d2a42;
+  --neu-light: rgba(46,88,122,0.42);
+  --neu-dark: rgba(1,10,20,0.62);
+  --neu-field-border: rgba(148,163,184,0.22);
+  --login-grid: rgba(255,255,255,0.03);
+}
+.login-scene { background: var(--login-bg); }
+.login-grid { background-image: radial-gradient(circle at 1px 1px, var(--login-grid) 1px, transparent 0); background-size: 34px 34px; }
+.login-orb { position: absolute; border-radius: 9999px; filter: blur(70px); opacity: .55; animation: orbFloat 18s ease-in-out infinite alternate; }
+.login-orb-a { width: 26rem; height: 26rem; top: -8rem; right: -6rem; background: var(--login-orb-a); }
+.login-orb-b { width: 24rem; height: 24rem; bottom: -9rem; left: -7rem; background: var(--login-orb-b); animation-delay: -6s; }
+.login-orb-c { width: 16rem; height: 16rem; top: 45%; left: 55%; background: var(--login-orb-c); opacity: .35; animation-delay: -12s; }
+[data-theme="dark"] .login-orb { opacity: .4; }
+[data-theme="dark"] .login-orb-c { opacity: .3; }
+@keyframes orbFloat { from { transform: translate3d(0,0,0) scale(1); } to { transform: translate3d(2.5rem,-1.5rem,0) scale(1.08); } }
+
+.glass-card, .glass-pill {
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  backdrop-filter: blur(22px) saturate(160%);
+}
+.glass-card { box-shadow: var(--glass-shadow), inset 0 1px 0 var(--glass-border), inset 0 -1px 0 var(--glass-edge); }
+.glass-pill { color: var(--c-text-dim); box-shadow: 0 6px 18px -8px rgba(0,0,0,.25); transition: transform .15s ease; }
+.glass-pill:hover { transform: translateY(-1px); }
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass-card, .glass-pill { background: var(--c-surface); }
+  [data-theme="dark"] .glass-card, [data-theme="dark"] .glass-pill { background: #0b2a44; }
+}
+
+/* Neumorphism: raised and inset surfaces lit from the top left. */
+.neu-raised { background: var(--neu-base); box-shadow: 8px 8px 18px var(--neu-dark), -8px -8px 18px var(--neu-light); }
+.neu-inset-sm { background: var(--neu-base); box-shadow: inset 4px 4px 9px var(--neu-dark), inset -4px -4px 9px var(--neu-light); }
+.neu-field {
+  background: var(--neu-base);
+  border: 1px solid var(--neu-field-border);   /* keeps the field visible where soft shadows alone are too faint */
+  box-shadow: inset 5px 5px 11px var(--neu-dark), inset -5px -5px 11px var(--neu-light);
+  transition: box-shadow .2s ease, border-color .2s ease;
+}
+.neu-field:focus-within { border-color: var(--c-accent-mid); box-shadow: inset 5px 5px 11px var(--neu-dark), inset -5px -5px 11px var(--neu-light), 0 0 0 3px rgba(212,175,55,.35); }
+.neu-field-error, .neu-field-error:focus-within { border-color: var(--c-danger); }
+.neu-field input::placeholder { color: var(--c-tx-placeholder); opacity: 1; }
+.neu-icon-btn { color: var(--c-text-muted); background: var(--neu-base); box-shadow: 3px 3px 7px var(--neu-dark), -3px -3px 7px var(--neu-light); transition: box-shadow .15s ease, color .15s ease; }
+.neu-icon-btn:hover { color: var(--c-text); }
+.neu-icon-btn:active, .neu-icon-btn[aria-pressed="true"] { box-shadow: inset 3px 3px 7px var(--neu-dark), inset -3px -3px 7px var(--neu-light); color: var(--c-tx-accent); }
+.neu-icon-btn:focus-visible, .neu-btn:focus-visible, .glass-pill:focus-visible { outline: 3px solid var(--c-accent-mid); outline-offset: 2px; }
+
+.neu-btn {
+  color: var(--c-on-accent, #1a1405);
+  background: linear-gradient(145deg, #f0d466, #d4af37 55%, #c29a24);
+  box-shadow: 7px 7px 16px var(--neu-dark), -7px -7px 16px var(--neu-light), inset 0 1px 0 rgba(255,255,255,.45);
+  transition: transform .15s ease, box-shadow .15s ease, filter .15s ease;
+}
+.neu-btn:hover:not(:disabled) { filter: brightness(1.04); transform: translateY(-1px); }
+.neu-btn:active:not(:disabled) { transform: translateY(0); box-shadow: inset 4px 4px 10px rgba(120,90,10,.45), inset -3px -3px 8px rgba(255,240,180,.4); }
+.neu-btn:disabled { cursor: not-allowed; color: var(--c-text-muted); background: var(--neu-base); box-shadow: inset 3px 3px 8px var(--neu-dark), inset -3px -3px 8px var(--neu-light); }
+
+.login-note { padding: .65rem .9rem; border-radius: .9rem; font-size: .875rem; line-height: 1.4; border: 1px solid; }
+.login-note-warn { color: var(--c-tx-warning); background: rgba(245,158,11,.12); border-color: rgba(245,158,11,.35); }
+.login-note-error { color: var(--c-tx-danger); background: rgba(239,68,68,.1); border-color: rgba(239,68,68,.35); }
+
+@media (prefers-reduced-motion: reduce) {
+  .login-orb { animation: none; }
+  .neu-btn, .glass-pill { transition: none; }
+}
